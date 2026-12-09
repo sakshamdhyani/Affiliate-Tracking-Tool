@@ -59,7 +59,7 @@ export function absolutePathWarnings(html) {
 async function readEntries(zipPath) {
   let zipfile;
   try {
-    zipfile = await yauzl.openPromise(zipPath, { strictFileNames: false });
+    zipfile = await yauzl.openPromise(zipPath, { strictFileNames: false, autoClose: false });
   } catch (err) {
     throw new ZipError(`Not a valid ZIP file (${err.message})`);
   }

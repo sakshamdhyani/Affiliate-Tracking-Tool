@@ -100,7 +100,7 @@ describe('click handling', () => {
     const { rows } = await env.pool.query('SELECT subid, campaign_id, offer_id FROM clicks');
     const c = rows[0];
     expect(res.headers.location).toBe(
-      `https://offer.example.com/?s=${c.subid}&c=${c.campaign_id}&o=${c.offer_id}&x=a%20b%26c&raw=a b&c&none=`,
+      `https://offer.example.com/?s=${c.subid}&c=${c.campaign_id}&o=${c.offer_id}&x=a%20b%26c&raw=a%20b&c&none=`,
     );
   });
 
