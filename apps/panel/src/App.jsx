@@ -1,0 +1,36 @@
+import { Navigate, Route, Routes } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import { api } from './api.js';
+import Layout from './components/Layout.jsx';
+import Login from './pages/Login.jsx';
+import Offers from './pages/Offers.jsx';
+import Campaigns from './pages/Campaigns.jsx';
+import Clicks from './pages/Clicks.jsx';
+import Conversions from './pages/Conversions.jsx';
+import PostbackLog from './pages/PostbackLog.jsx';
+import Settings from './pages/Settings.jsx';
+
+export default function App() {
+  const me = useQuery({ queryKey: ['me'], queryFn: () => api('/me') });
+
+  if (me.isPending) return <div className="p-8 text-slate-500">Loading…</div>;
+  if (me.isError) {
+    if (me.error.status === 401) return <Login />;
+    return <div className="p-8 text-red-700">Cannot reach the server: {me.error.message}</div>;
+  }
+
+  return (
+    <Layout user={me.data.user}>
+      <Routes>
+        <Route path="/" element={<Navigate to="/campaigns" replace />} />
+        <Route path="/offers" element={<Offers />} />
+        <Route path="/campaigns" element={<Campaigns />} />
+        <Route path="/clicks" element={<Clicks />} />
+        <Route path="/conversions" element={<Conversions />} />
+        <Route path="/postbacks" element={<PostbackLog />} />
+        <Route path="/settings" element={<Settings />} />
+        <Route path="*" element={<div className="p-4">Page not found.</div>} />
+      </Routes>
+    </Layout>
+  );
+}

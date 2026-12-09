@@ -1,0 +1,27 @@
+{
+  "name": "@tracker/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "src/app.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "admin:create": "node scripts/admin-create.js",
+    "domain:add": "node scripts/domain-add.js"
+  },
+  "dependencies": {
+    "@tracker/config": "*",
+    "@tracker/core": "*",
+    "@tracker/db": "*",
+    "bcrypt": "^6.0.0",
+    "connect-redis": "^11.0.0",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.5",
+    "express-session": "^1.19.0",
+    "multer": "^2.5.0",
+    "redis": "^6.4.0",
+    "yauzl": "^3.4.0",
+    "zod": "^4.6.7"
+  }
+}

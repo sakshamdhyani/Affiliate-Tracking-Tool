@@ -1,0 +1,83 @@
+import express from 'express';
+import { z } from 'zod';
+import { campaigns, domains, offers } from '@tracker/db';
+import { HttpError, notFound, parse, parseId } from '../lib/http.js';
+import { trackingUrl } from '../lib/urls.js';
+
+const RESERVED_ALIASES = new Set(['p', 'api', 'internal', 'robots', 'favicon']);
+
+const campaignSchema = z.object({
+  name: z.string().trim().min(1, 'Name is required').max(200),
+  domain_id: z.coerce.number().int().positive(),
+  alias: z
+    .string()
+    .trim()
+    .min(1, 'Alias is required')
+    .max(64)
+    .regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/, 'Use letters, digits, "-" and "_" only')
+    .refine((a) => !RESERVED_ALIASES.has(a.toLowerCase()), 'This alias is reserved'),
+  offer_id: z.coerce.number().int().positive(),
+  status: z.enum(['active', 'paused']).default('active'),
+});
+
+function withLink(cfg, c) {
+  return c ? { ...c, tracking_url: trackingUrl(cfg, c.domain_host, c.alias) } : c;
+}
+
+async function checkRefs(pool, data) {
+  const domain = await domains.get(pool, data.domain_id);
+  if (!domain) throw new HttpError(400, 'domain_id: domain not found');
+  if (domain.is_admin) throw new HttpError(400, 'domain_id: the admin domain cannot be used for tracking links');
+  if (!(await offers.get(pool, data.offer_id))) throw new HttpError(400, 'offer_id: offer not found');
+}
+
+function toDb(data) {
+  return {
+    name: data.name,
+    domainId: data.domain_id,
+    alias: data.alias,
+    offerId: data.offer_id,
+    status: data.status,
+  };
+}
+
+function aliasTaken(err) {
+  if (err.code === '23505') return new HttpError(409, 'alias: already used on this domain');
+  return err;
+}
+
+export function campaignsRouter({ pool, cfg }) {
+  const router = express.Router();
+
+  router.get('/', async (req, res) => {
+    res.json({ items: (await campaigns.list(pool)).map((c) => withLink(cfg, c)) });
+  });
+
+  router.post('/', async (req, res) => {
+    const data = parse(campaignSchema, req.body ?? {});
+    await checkRefs(pool, data);
+    const created = await campaigns.create(pool, toDb(data)).catch((e) => {
+      throw aliasTaken(e);
+    });
+    res.status(201).json(withLink(cfg, created));
+  });
+
+  router.get('/:id', async (req, res) => {
+    const c = await campaigns.get(pool, parseId(req.params.id));
+    if (!c) throw notFound('Campaign not found');
+    res.json(withLink(cfg, c));
+  });
+
+  router.put('/:id', async (req, res) => {
+    const id = parseId(req.params.id);
+    const data = parse(campaignSchema, req.body ?? {});
+    await checkRefs(pool, data);
+    const updated = await campaigns.update(pool, id, toDb(data)).catch((e) => {
+      throw aliasTaken(e);
+    });
+    if (!updated) throw notFound('Campaign not found');
+    res.json(withLink(cfg, updated));
+  });
+
+  return router;
+}

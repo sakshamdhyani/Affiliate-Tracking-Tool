@@ -1,0 +1,41 @@
+# Caddy 2 — automatic HTTPS for every domain listed here.
+# Install to /etc/caddy/Caddyfile and set the two domains in /etc/caddy/env (see setup-server.sh):
+#   TRACK_DOMAIN=track.example.com     (ad / tracking traffic, click app)
+#   ADMIN_DOMAIN=panel.example.com     (private admin panel + API, never used for ads)
+# Both A records must point at this server before Caddy can issue certificates.
+
+{
+	email {$ACME_EMAIL}
+}
+
+# Tracking domain → click app (several Node processes via PM2 cluster mode on :3001).
+# Caddy adds X-Forwarded-For; Express runs with "trust proxy = 1" so req.ip is the visitor.
+{$TRACK_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:3001 {
+		header_up X-Forwarded-For {remote_host}
+	}
+	log {
+		output file /var/log/caddy/track.log {
+			roll_size 50mb
+			roll_keep 5
+		}
+	}
+}
+
+# Admin domain → API app, which also serves the built React panel.
+{$ADMIN_DOMAIN} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "same-origin"
+	}
+	request_body {
+		max_size 55MB
+	}
+	reverse_proxy 127.0.0.1:3002 {
+		header_up X-Forwarded-For {remote_host}
+	}
+}

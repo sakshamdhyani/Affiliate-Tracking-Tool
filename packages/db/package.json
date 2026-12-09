@@ -1,0 +1,19 @@
+{
+  "name": "@tracker/db",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.js",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "scripts": {
+    "migrate": "node src/migrate.js up",
+    "migrate:down": "node src/migrate.js down"
+  },
+  "dependencies": {
+    "@tracker/config": "*",
+    "node-pg-migrate": "^9.0.1",
+    "pg": "^8.23.1"
+  }
+}

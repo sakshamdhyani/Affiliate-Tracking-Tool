@@ -1,0 +1,32 @@
+{
+  "name": "affiliate-tracking-tool",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Self-hosted click tracker replacing Keitaro: click routing, conversions, postbacks.",
+  "type": "module",
+  "engines": {
+    "node": ">=22 <23"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev:click": "npm run dev -w @tracker/click",
+    "dev:api": "npm run dev -w @tracker/api",
+    "dev:panel": "npm run dev -w @tracker/panel",
+    "build": "npm run build -w @tracker/panel",
+    "migrate": "npm run migrate -w @tracker/db",
+    "migrate:down": "npm run migrate:down -w @tracker/db",
+    "admin:create": "npm run admin:create -w @tracker/api --",
+    "domain:add": "npm run domain:add -w @tracker/api --",
+    "test": "vitest run",
+    "test:unit": "vitest run --project unit",
+    "test:api": "vitest run --project api",
+    "smoke": "node tests/smoke.mjs"
+  },
+  "devDependencies": {
+    "supertest": "^7.3.2",
+    "vitest": "^5.1.2"
+  }
+}

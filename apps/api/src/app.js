@@ -1,0 +1,53 @@
+// API app — private, behind the admin domain.
+//   /api/auth/*  login, logout        /api/me   current user
+//   everything else under /api needs a session.
+import express from 'express';
+import { authRouter, requireAuth, sessionMiddleware } from './auth.js';
+import { HttpError, errorHandler, requestId } from './lib/http.js';
+import { offersRouter } from './routes/offers.js';
+import { campaignsRouter } from './routes/campaigns.js';
+import { clicksRouter, conversionsRouter, postbacksRouter } from './routes/logs.js';
+import { domainsRouter, settingsRouter } from './routes/settings.js';
+
+/**
+ * @param {object} opts
+ * @param {import('pg').Pool} opts.pool
+ * @param {object} opts.cfg                validated config
+ * @param {object} [opts.store]            express-session store (Redis in production; memory if omitted)
+ * @param {string} [opts.panelDir]         built panel to serve (apps/panel/dist)
+ */
+export function createApiApp({ pool, cfg, store, panelDir }) {
+  const app = express();
+  app.disable('x-powered-by');
+  app.set('trust proxy', 1);
+  app.use(requestId);
+  app.use(express.json({ limit: '100kb' }));
+  app.use(sessionMiddleware({ cfg, store }));
+
+  const api = express.Router();
+  api.use('/auth', authRouter({ pool, cfg }));
+
+  const auth = requireAuth(pool);
+  api.get('/me', auth, (req, res) => res.json({ user: { id: req.user.id, email: req.user.email, role: req.user.role } }));
+  api.use('/offers', auth, offersRouter({ pool, cfg }));
+  api.use('/campaigns', auth, campaignsRouter({ pool, cfg }));
+  api.use('/clicks', auth, clicksRouter({ pool, cfg }));
+  api.use('/conversions', auth, conversionsRouter({ pool, cfg }));
+  api.use('/postbacks', auth, postbacksRouter({ pool }));
+  api.use('/settings', auth, settingsRouter({ pool, cfg }));
+  api.use('/domains', auth, domainsRouter({ pool }));
+  api.use((req, res, next) => next(new HttpError(404, 'Not found')));
+  app.use('/api', api);
+
+  if (panelDir) {
+    app.use(express.static(panelDir, { index: false, maxAge: '1h' }));
+    // Single-page app: every other GET serves the panel shell.
+    app.get(/^(?!\/api\/).*/, (req, res, next) => {
+      res.sendFile('index.html', { root: panelDir }, (err) => err && next());
+    });
+  }
+
+  app.use((req, res) => res.status(404).json({ error: 'Not found' }));
+  app.use(errorHandler);
+  return app;
+}

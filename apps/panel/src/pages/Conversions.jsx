@@ -1,0 +1,60 @@
+import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { api, qs } from '../api.js';
+import { formatTime } from '../format.js';
+import Filters from '../components/Filters.jsx';
+import { DataTable, ErrorBox, PageHeader, Pagination, StatusBadge, inputClass } from '../components/ui.jsx';
+
+export default function Conversions() {
+  const [filters, setFilters] = useState({ campaign_id: '', from: '', to: '', status: '' });
+  const [page, setPage] = useState(1);
+  const q = useQuery({
+    queryKey: ['conversions', filters, page],
+    queryFn: () => api(`/conversions${qs({ ...filters, page })}`),
+    refetchInterval: 15_000,
+  });
+
+  const columns = [
+    { key: 'created_at', label: 'Time', render: (c) => formatTime(c.created_at) },
+    { key: 'subid', label: 'Subid', render: (c) => <code>{c.subid}</code> },
+    { key: 'status', label: 'Status', render: (c) => <StatusBadge status={c.status} /> },
+    {
+      key: 'payout',
+      label: 'Payout',
+      render: (c) => (c.payout === null ? '—' : `${Number(c.payout)} ${c.currency ?? ''}`.trim()),
+    },
+    { key: 'tid', label: 'Tid', render: (c) => c.tid || '—' },
+    { key: 'campaign_name', label: 'Campaign', render: (c) => c.campaign_name ?? `#${c.campaign_id}` },
+    { key: 'updated_at', label: 'Updated', render: (c) => formatTime(c.updated_at) },
+  ];
+
+  return (
+    <div>
+      <PageHeader title="Conversion log" />
+      <Filters
+        value={filters}
+        onChange={(v) => {
+          setFilters(v);
+          setPage(1);
+        }}
+      >
+        <select
+          aria-label="Status"
+          className={inputClass}
+          value={filters.status}
+          onChange={(e) => {
+            setFilters({ ...filters, status: e.target.value });
+            setPage(1);
+          }}
+        >
+          <option value="">All statuses</option>
+          <option value="lead">Lead</option>
+          <option value="sale">Sale</option>
+        </select>
+      </Filters>
+      <ErrorBox error={q.error} />
+      <DataTable columns={columns} rows={q.data?.items} rowKey={(c) => c.id} empty="No conversions match." />
+      <Pagination data={q.data} page={page} setPage={setPage} />
+    </div>
+  );
+}

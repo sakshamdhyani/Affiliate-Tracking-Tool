@@ -1,0 +1,137 @@
+# Affiliate Tracking Tool
+
+A self-hosted click tracker that replaces Keitaro for our affiliate traffic: it routes clicks, records them, matches
+conversions from the CRM and shows everything in an admin panel.
+
+**Current release: v0.1 — walking skeleton.** One tracking link shows our ZIP page (or redirects) with a real `subid`,
+the CRM's postback records a lead or sale against that click, and both are visible in the panel.
+Later releases (sources and payouts, flows and filters, caching and queues, roles, Facebook) are **not** built yet; see
+the release plan.
+
+## How it fits together
+
+```
+ visitor ──► Caddy ──► click app  (:3001, PM2 cluster)  ──► PostgreSQL
+                          GET /:alias            click → page or 302
+                          GET /p/:offerId/*      static files of local pages
+                          GET|POST /:key/postback   postback from the CRM
+
+ admin  ──► Caddy ──► api app    (:3002)  ──► PostgreSQL, Redis (sessions)
+                          /api/*                 JSON API
+                          /                      built React panel (apps/panel/dist)
+
+ CRM (separate MERN server) ──HTTP──► /<key>/postback?subid=…&status=lead|sale
+```
+
+| Path | What it is |
+| --- | --- |
+| `apps/click` | Public click server (Express). Campaign lookup is cached in-process for 30 s. |
+| `apps/api` | Private API + serves the panel (Express, sessions in Redis). Also the `admin:create` / `domain:add` scripts. |
+| `apps/panel` | Admin panel: React + Vite + Tailwind + TanStack Query, mobile-first. |
+| `packages/core` | Shared logic: placeholders, subid, status rules, page rendering. |
+| `packages/db` | `pg` pool, SQL queries and the numbered SQL migrations (`node-pg-migrate`). |
+| `packages/config` | `.env` loading and validation (zod). The apps refuse to start if a value is missing. |
+| `deploy/` | Caddyfile, PM2 file, `setup-server.sh`, `deploy.sh`. |
+| `tests/` | Supertest API tests (`tests/api`) and the end-to-end `smoke.mjs`. Unit tests live next to `packages/core`. |
+
+## Stack
+
+Node.js 22 LTS · Express 5 · PostgreSQL 16 · Redis 7 · React 19 + Vite + Tailwind 4 · Caddy 2 · PM2 · Vitest + Supertest.
+
+## Run locally
+
+Prerequisites: Node 22 (see `.nvmrc`), and PostgreSQL 16 + Redis 7 — easiest with Docker.
+
+```powershell
+docker compose up -d                 # Postgres (db "tracker" and "tracker_test") + Redis
+copy .env.example .env               # then set SESSION_SECRET to 32+ random characters
+npm install
+npm run migrate
+npm run admin:create -- you@example.com     # prompts for a password (min 10 characters)
+npm run domain:add -- track.localhost       # a tracking domain; *.localhost resolves to 127.0.0.1
+```
+
+Start the three processes (three terminals):
+
+```powershell
+npm run dev:click      # http://track.localhost:3001/<alias>
+npm run dev:api        # API on :3002
+npm run dev:panel      # panel on http://localhost:5173 (proxies /api to :3002)
+```
+
+Then in the panel: **Offers → New offer**, **Campaigns → New campaign**, open the tracking link, and send a postback
+with the key from **Settings**.
+
+Without Docker, install PostgreSQL and Redis yourself, create a role and the databases `tracker` and `tracker_test`,
+and put the connection strings in `.env` (`DATABASE_URL`, optionally `TEST_DATABASE_URL`).
+
+### Environment variables
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `DATABASE_URL` | — (required) | PostgreSQL connection string |
+| `REDIS_URL` | — (required) | Redis, used for login sessions |
+| `SESSION_SECRET` | — (required, 32+ chars) | Signs the session cookie |
+| `CLICK_PORT` / `API_PORT` | 3001 / 3002 | Listen ports (bound to 127.0.0.1; Caddy proxies to them) |
+| `PAGES_DIR` | `./data/pages` | Where uploaded ZIP pages are unpacked (server: `/var/tracker/pages`) |
+| `REPORT_TZ` | `Asia/Kolkata` | Time zone for the log date filters |
+| `LOGIN_MAX_ATTEMPTS` / `LOGIN_WINDOW_MINUTES` | 10 / 15 | Login rate limit per IP |
+| `PUBLIC_SCHEME` / `PUBLIC_PORT` | https / — | Used to build the tracking links shown in the panel (locally: `http` and `3001`) |
+
+## Tests
+
+```powershell
+npm test             # everything
+npm run test:unit    # packages/core (placeholders, page rendering, statuses, subid)
+npm run test:api     # Supertest against the tracker_test database
+```
+
+The API tests drop and re-create the schema of `tracker_test` on every run (the name must end in `_test`) and use an
+in-memory session store, so they need PostgreSQL but not Redis. They cover test cases **T-0101 to T-0113** of the
+release plan. Test names carry the case ID.
+
+`npm run smoke -- --host track.example.com --alias smoke --setup` makes a real click and real postbacks against a
+running server and checks the database and logs (use it after every deploy).
+
+## Use it with the CRM
+
+1. **Landing page** — upload a Vite build (`base: './'`) as a ZIP. In `index.html` put
+   `<script>window.KT={subid:"{subid}"}</script>`; the tracker replaces `{subid}` with the click's 12-character id.
+   Placeholders: `{subid}`, `{campaign_id}`, `{offer_id}` and any URL parameter by name (`{click_id}`);
+   `{_name}` inserts the raw value, `{name}` URL-encodes it. An unknown placeholder becomes an empty string.
+2. **Form** — the page posts `window.KT.subid` to the CRM together with the lead; the CRM stores it on the lead.
+3. **Postback** — on every status change the CRM calls the URL shown in **Settings**:
+   `https://<tracking domain>/<key>/postback?subid=<subid>&status=lead|sale&payout=700&currency=INR&tid=<optional>`.
+   GET or POST; answers `OK`. A lead can become a sale; a sale never goes back to a lead. Every request, good or bad,
+   is in **Postback log** with its reason.
+
+> **Inline scripts:** the placeholder engine replaces any `{name}` in `index.html`. A minified *inline* script that
+> contains something like `{x}` would be emptied. Vite builds keep their JavaScript in separate files, which are never
+> touched; only inline `<script>` blocks matter.
+
+> **Login limit:** the release plan says 10 tries per 15 minutes, test T-0113 expects a block after 6 wrong tries. The
+> limit is configurable (`LOGIN_MAX_ATTEMPTS`, default 10); the test sets it to 6.
+
+## Deploy (Ubuntu 24.04 VPS)
+
+1. Point two A records at the server: the tracking domain (e.g. `track.example.com`) and a **separate** admin domain
+   (e.g. `panel.example.com`). Do this first: Let's Encrypt limits failed attempts.
+2. As root: `TRACK_DOMAIN=… ADMIN_DOMAIN=… ACME_EMAIL=… REPO_URL=… bash deploy/setup-server.sh`
+   (installs Node 22, PostgreSQL 16, Redis 7, Caddy, PM2; firewall 22/80/443 only; creates the `tracker` user, the
+   database and `.env`).
+3. Follow the printed "next" commands as the `tracker` user (build, migrate, create the admin, register both domains,
+   start PM2, run the smoke test).
+4. Later releases: tag in git (`git tag v0.1.0 && git push --tags`), then on the server
+   `SMOKE_HOST=track.example.com bash deploy/deploy.sh v0.1.0` (backup → checkout → build → migrate → `pm2 reload` → smoke).
+
+## Conventions
+
+IDs are integers (subid: 12 chars, `[a-z0-9]`). Times are `timestamptz` in UTC, shown in Asia/Kolkata. Money is
+`numeric(14,4)`. Every error carries a request ID (`X-Request-Id`). Secrets live in `.env` only and are validated at
+start-up. `clicks` is partitioned by month from day one (current + next 3 months are created by the migration; the
+partition job arrives in v0.4).
+
+## Roadmap
+
+v0.1 Walking skeleton (this) → v0.2 Affiliate-ready → v0.3 Smart routing → v0.4 Ready for full traffic → v0.5 Team →
+v1.0 Facebook → v1.1 Polish. One release at a time; nothing from a later release is built early.

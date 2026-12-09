@@ -1,0 +1,103 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import bcrypt from 'bcrypt';
+import session from 'express-session';
+import request from 'supertest';
+import { loadConfig } from '@tracker/config';
+import { createPool, users } from '@tracker/db';
+import { createApiApp } from '../../apps/api/src/app.js';
+import { createClickApp } from '../../apps/click/src/app.js';
+import { testDatabaseUrl } from './global-setup.js';
+
+export const ADMIN = { email: 'admin@example.com', password: 'correct-horse-battery' };
+export const POSTBACK_KEY = 'testkey1234567890';
+export const TRACK_HOST = 'track.test';
+
+/**
+ * Builds both apps against the test database, a temp pages folder and an
+ * in-memory session store (Redis is not needed for the tests).
+ */
+export async function createTestEnv({ loginMaxAttempts = 100 } = {}) {
+  const databaseUrl = process.env.TEST_DATABASE_URL ?? testDatabaseUrl();
+  const pagesDir = await fs.mkdtemp(path.join(os.tmpdir(), 'tracker-pages-'));
+  const cfg = loadConfig({
+    exitOnError: false,
+    env: {
+      NODE_ENV: 'test',
+      DATABASE_URL: databaseUrl,
+      REDIS_URL: 'redis://unused:6379',
+      SESSION_SECRET: 'x'.repeat(40),
+      PAGES_DIR: pagesDir,
+      LOGIN_MAX_ATTEMPTS: String(loginMaxAttempts),
+      LOGIN_WINDOW_MINUTES: '15',
+      PUBLIC_SCHEME: 'https',
+    },
+  });
+  const pool = createPool(databaseUrl, { max: 5 });
+  const apiApp = createApiApp({ pool, cfg, store: new session.MemoryStore() });
+  const clickApp = createClickApp({ pool, pagesDir: cfg.PAGES_DIR, cacheTtlMs: 0 });
+
+  const env = {
+    pool,
+    cfg,
+    pagesDir: cfg.PAGES_DIR,
+    apiApp,
+    clickApp,
+    click: () => request(clickApp),
+    async reset() {
+      await pool.query(
+        'TRUNCATE clicks, conversions, postback_in_log, campaigns, offers, domains, users RESTART IDENTITY CASCADE',
+      );
+      await pool.query(
+        `INSERT INTO settings (key, value) VALUES ('postback_key', $1)
+         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+        [POSTBACK_KEY],
+      );
+      await fs.rm(cfg.PAGES_DIR, { recursive: true, force: true });
+      await fs.mkdir(cfg.PAGES_DIR, { recursive: true });
+    },
+    async createAdmin() {
+      const hash = await bcrypt.hash(ADMIN.password, 4); // low cost: tests only
+      return users.create(pool, { email: ADMIN.email, passwordHash: hash });
+    },
+    /** Supertest agent already logged in as the admin (creates the admin if missing). */
+    async loggedInAgent() {
+      if (!(await users.findByEmail(pool, ADMIN.email))) await env.createAdmin();
+      const agent = request.agent(apiApp);
+      await agent.post('/api/auth/login').send(ADMIN).expect(200);
+      return agent;
+    },
+    async close() {
+      await pool.end();
+      await fs.rm(cfg.PAGES_DIR, { recursive: true, force: true });
+    },
+  };
+  return env;
+}
+
+/** Creates a tracking domain, an offer and a campaign through the API; returns their rows. */
+export async function seedCampaign(env, agent, { type = 'redirect', alias = 'abc', status = 'active', url } = {}) {
+  const { rows } = await env.pool.query(
+    `INSERT INTO domains (host) VALUES ($1) ON CONFLICT (host) DO UPDATE SET host = EXCLUDED.host RETURNING id`,
+    [TRACK_HOST],
+  );
+  const domainId = rows[0].id;
+  const offer = (
+    await agent
+      .post('/api/offers')
+      .send({
+        name: `Offer ${alias}`,
+        type,
+        url: type === 'redirect' ? (url ?? 'https://offer.example.com/?s={subid}&c={campaign_id}') : undefined,
+      })
+      .expect(201)
+  ).body;
+  const campaign = (
+    await agent
+      .post('/api/campaigns')
+      .send({ name: `Campaign ${alias}`, domain_id: domainId, alias, offer_id: offer.id, status })
+      .expect(201)
+  ).body;
+  return { domainId, offer, campaign };
+}
