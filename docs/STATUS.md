@@ -4,10 +4,13 @@ _Last updated: 2026-12-09 — end of the v0.1 build session._
 
 ## Source documents
 
-The product spec and the release plan are the source of truth. They live outside this repository (this repo is public):
+The product spec and the release plan are the source of truth. Copies (snapshot 2026-12-09, diagrams omitted) are in this repo:
 
-- Spec: https://claude.ai/artifact/DyrgngY2mJQth2vBAM2U2Y
-- Release plan (v0.1 to v1.1): https://claude.ai/artifact/VrGatXc6tfzCN4j75eWSMc
+- [`docs/spec.md`](spec.md) — product and technical spec
+- [`docs/release-plan.md`](release-plan.md) — release plan v0.1 to v1.1
+
+The live originals are claude.ai documents: spec https://claude.ai/artifact/DyrgngY2mJQth2vBAM2U2Y and release plan
+https://claude.ai/artifact/VrGatXc6tfzCN4j75eWSMc. If they change, update the copies here.
 
 Working rule: **follow the release plan exactly, one release at a time. Do not add features from later releases.**
 

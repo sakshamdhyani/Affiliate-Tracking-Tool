@@ -6,7 +6,7 @@ conversions from the CRM and shows everything in an admin panel.
 **Current release: v0.1 — walking skeleton.** One tracking link shows our ZIP page (or redirects) with a real `subid`,
 the CRM's postback records a lead or sale against that click, and both are visible in the panel.
 Later releases (sources and payouts, flows and filters, caching and queues, roles, Facebook) are **not** built yet; see
-the release plan.
+[`docs/release-plan.md`](docs/release-plan.md), [`docs/spec.md`](docs/spec.md) and [`docs/STATUS.md`](docs/STATUS.md) for where we are.
 
 ## How it fits together
 
