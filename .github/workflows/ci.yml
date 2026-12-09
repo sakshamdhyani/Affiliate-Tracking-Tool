@@ -36,9 +36,9 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Unit tests
-        run: npm run test:unit
+        run: npx vitest run --project unit --reporter=default --reporter=github-actions
       - name: API tests (T-0101 to T-0113)
-        run: npm run test:api
+        run: npx vitest run --project api --reporter=default --reporter=github-actions
       - name: Build panel
         run: npm run build
       - name: Migration down and up again
