@@ -105,7 +105,7 @@ export async function applyConversion(pool, input, { via = 'postback', now = new
     if (!conv) {
       const rules = click.source_id ? await payoutRules.listForSource(tx, click.source_id) : [];
       const rule = click.source_id
-        ? pickPayoutRule(rules, { sourceId: click.source_id, offerId: click.offer_id, country: null, at: now })
+        ? pickPayoutRule(rules, { sourceId: click.source_id, offerId: click.offer_id, country: click.country ?? null, at: now })
         : null;
       const model = rule?.model ?? null;
       const inserted = await conversions.insertIfAbsent(tx, {
@@ -118,6 +118,7 @@ export async function applyConversion(pool, input, { via = 'postback', now = new
         offerId: click.offer_id,
         sourceId: click.source_id,
         externalId: click.external_id,
+        country: click.country ?? null,
         sub1: click.sub_id_1, sub2: click.sub_id_2, sub3: click.sub_id_3, sub4: click.sub_id_4, sub5: click.sub_id_5,
         payout: rule ? rule.amount : null,
         payoutCurrency: rule?.currency ?? null,

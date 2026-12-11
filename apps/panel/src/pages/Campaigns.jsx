@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api.js';
 import { formatTime } from '../format.js';
 import { PLACEHOLDER_HELP, STATUSES } from '../fields.js';
+import FlowEditor from '../components/FlowEditor.jsx';
 import MappingEditor from '../components/MappingEditor.jsx';
 import { Button, Card, CopyButton, DataTable, ErrorBox, Field, Notice, PageHeader, StatusBadge, inputClass } from '../components/ui.jsx';
 
@@ -66,17 +67,23 @@ function CampaignForm({ initial, domains, offers, sources, onDone }) {
     name: initial?.name ?? '',
     domain_id: initial?.domain_id ?? tracking[0]?.id ?? '',
     alias: initial?.alias ?? '',
-    offer_id: initial?.offer_id ?? offers[0]?.id ?? '',
+    offer_id: '',
     source_id: initial?.source_id ?? '',
     mapping: initial?.mapping ?? [],
     status: initial?.status ?? 'active',
+    rotation: initial?.rotation ?? 'position',
+    sticky: initial?.sticky ?? false,
+    uniqueness_method: initial?.uniqueness_method ?? 'ip_ua',
+    uniqueness_hours: initial?.uniqueness_hours ?? 24,
+    timezone: initial?.timezone ?? 'Asia/Kolkata',
   });
   const save = useMutation({
     mutationFn: () => {
       const body = {
         ...form,
         domain_id: Number(form.domain_id),
-        offer_id: Number(form.offer_id),
+        offer_id: form.offer_id ? Number(form.offer_id) : null,
+        uniqueness_hours: Number(form.uniqueness_hours),
         source_id: form.source_id ? Number(form.source_id) : null,
         mapping: form.mapping.filter((m) => m.param.trim()),
       };
@@ -98,8 +105,7 @@ function CampaignForm({ initial, domains, offers, sources, onDone }) {
           No tracking domain yet. On the server run <code>npm run domain:add -- track.yourdomain.com</code>.
         </Notice>
       )}
-      {offers.length === 0 && <Notice tone="warn">Create an offer first.</Notice>}
-      <form
+            <form
         className="grid gap-3 sm:grid-cols-2"
         onSubmit={(e) => {
           e.preventDefault();
@@ -121,15 +127,37 @@ function CampaignForm({ initial, domains, offers, sources, onDone }) {
             ))}
           </select>
         </Field>
-        <Field label="Offer (all traffic goes here)">
-          <select className={inputClass} required value={form.offer_id} onChange={set('offer_id')}>
-            {offers.map((o) => (
-              <option key={o.id} value={o.id}>
-                {o.name} ({o.type})
-              </option>
-            ))}
+        {!editing && (
+          <Field label="First offer (optional)" hint="Creates a default flow that sends all traffic to this offer. Change flows below after saving.">
+            <select className={inputClass} value={form.offer_id} onChange={set('offer_id')}>
+              <option value="">None (add flows later)</option>
+              {offers.map((o) => (
+                <option key={o.id} value={o.id}>{o.name} ({o.type})</option>
+              ))}
+            </select>
+          </Field>
+        )}
+        <Field label="Flow rotation">
+          <select className={inputClass} value={form.rotation} onChange={set('rotation')}>
+            <option value="position">By position (first matching flow)</option>
+            <option value="weight">By weight (random among matching)</option>
           </select>
         </Field>
+        <Field label="Uniqueness is based on">
+          <select className={inputClass} value={form.uniqueness_method} onChange={set('uniqueness_method')}>
+            <option value="ip_ua">IP + user agent</option>
+            <option value="cookie">Visitor cookie</option>
+          </select>
+        </Field>
+        <Field label="Unique for (hours)">
+          <input type="number" min="1" className={inputClass} value={form.uniqueness_hours} onChange={set('uniqueness_hours')} />
+        </Field>
+        <Field label="Time zone" hint="Used by schedule and daily click limits.">
+          <input className={inputClass} value={form.timezone} onChange={set('timezone')} />
+        </Field>
+        <label className="flex items-center gap-2 self-end pb-2 text-sm">
+          <input type="checkbox" checked={form.sticky} onChange={(e) => setForm({ ...form, sticky: e.target.checked })} /> Sticky: a returning visitor gets the same flow and offer
+        </label>
         <Field label="Source (affiliate)" hint="Its parameter mapping and postback URL apply to this campaign.">
           <select className={inputClass} value={form.source_id} onChange={set('source_id')}>
             <option value="">No source</option>
@@ -158,6 +186,7 @@ function CampaignForm({ initial, domains, offers, sources, onDone }) {
           </Button>
         </div>
       </form>
+      {editing && <FlowEditor campaign={initial} />}
       {editing && <CampaignPostbacks campaignId={initial.id} />}
     </Card>
   );
@@ -175,7 +204,7 @@ export default function Campaigns() {
     { key: 'id', label: 'ID' },
     { key: 'name', label: 'Name' },
     { key: 'status', label: 'Status', render: (c) => <StatusBadge status={c.status} /> },
-    { key: 'offer_name', label: 'Offer' },
+    { key: 'flow_count', label: 'Flows', render: (c) => c.flow_count ?? 0 },
     { key: 'source_name', label: 'Source', render: (c) => c.source_name ?? '—' },
     {
       key: 'tracking_url',

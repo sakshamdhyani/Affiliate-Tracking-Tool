@@ -4,6 +4,7 @@ import path from 'node:path';
 import bcrypt from 'bcrypt';
 import session from 'express-session';
 import request from 'supertest';
+import { createMemoryKv } from '@tracker/core';
 import { loadConfig } from '@tracker/config';
 import { createPool, users } from '@tracker/db';
 import { createApiApp } from '../../apps/api/src/app.js';
@@ -51,8 +52,15 @@ export async function createTestEnv({ loginMaxAttempts = 100 } = {}) {
     sent.push(req);
     return sender.next;
   };
-  const apiApp = createApiApp({ pool, cfg, store: new session.MemoryStore(), queue, send });
-  const clickApp = createClickApp({ pool, pagesDir: cfg.PAGES_DIR, cacheTtlMs: 0, queue });
+  // Fake GeoLite2: tests put the answer for an IP into env.geoMap.
+  const geoMap = {};
+  const geo = {
+    loaded: { city: true, asn: true },
+    lookup: (ip) => ({ country: null, region: null, city: null, isp: null, asn: null, ...(geoMap[ip] ?? {}) }),
+  };
+  const kv = createMemoryKv();
+  const apiApp = createApiApp({ pool, cfg, store: new session.MemoryStore(), queue, send, kv, geo });
+  const clickApp = createClickApp({ pool, pagesDir: cfg.PAGES_DIR, cacheTtlMs: 0, queue, kv, geo, secret: 'test-secret' });
 
   const env = {
     pool,
@@ -61,19 +69,25 @@ export async function createTestEnv({ loginMaxAttempts = 100 } = {}) {
     apiApp,
     clickApp,
     queue,
+    kv,
+    geoMap,
     sent,
     sender,
     click: () => request(clickApp),
     async reset() {
       await pool.query(
         `TRUNCATE clicks, conversions, conversion_history, postback_in_log, postback_out_log, campaign_postbacks,
-                 payout_rules, campaigns, sources, offers, domains, users RESTART IDENTITY CASCADE`,
+                 payout_rules, flows, flow_targets, campaigns, sources, offers, landings, bot_ips, bot_user_agents,
+                 domains, users RESTART IDENTITY CASCADE`,
       );
       await pool.query(
         `UPDATE conversion_types SET next_statuses = CASE status
            WHEN 'lead' THEN '{sale,rejected,trash}'::text[] WHEN 'sale' THEN '{rejected}'::text[]
            WHEN 'rejected' THEN '{sale}'::text[] ELSE '{}'::text[] END`,
       );
+      await pool.query(`UPDATE settings SET value = 'true' WHERE key = 'empty_ua_is_bot'`);
+      env.kv.clear();
+      for (const k of Object.keys(env.geoMap)) delete env.geoMap[k];
       env.queue.jobs.length = 0;
       env.sent.length = 0;
       env.sender.next = { ok: true, httpStatus: 200, response: 'ok', error: null };

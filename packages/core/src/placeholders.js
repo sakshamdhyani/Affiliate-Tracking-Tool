@@ -73,6 +73,7 @@ export function fillPlaceholders(template, ctx) {
     else if (special === 'conversion_time') value = formatDate(ctx.conversionTime ?? ctx.now, arg || 'U');
     else if (special === 'status') value = mapStatus(lookup(ctx, 'status'), arg);
     else value = lookup(ctx, name);
-    return (raw1 || raw2) ? value : encodeURIComponent(value);
+    // {offer} is a ready-made link (/_lp?s=…&h=…), so it is never URL-encoded.
+    return raw1 || raw2 || name === 'offer' ? value : encodeURIComponent(value);
   });
 }

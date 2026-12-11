@@ -10,7 +10,13 @@ import { date, optionalId, page } from '../lib/schemas.js';
 
 const emptyToUndefined = (schema) => schema.optional().or(z.literal('').transform(() => undefined));
 
-const clicksQuery = z.object({ campaign_id: optionalId, from: date, to: date, page });
+const bool = z.preprocess((v) => (v === '' || v === undefined ? undefined : v === 'true' || v === '1'), z.boolean().optional());
+const clicksQuery = z.object({
+  campaign_id: optionalId, from: date, to: date, page,
+  country: emptyToUndefined(z.string().trim().toUpperCase().max(2)),
+  device_type: emptyToUndefined(z.string().max(30)),
+  is_bot: bool, flow_id: optionalId, landing_id: optionalId, is_unique: bool,
+});
 const conversionsQuery = z.object({
   campaign_id: optionalId,
   source_id: optionalId,
@@ -34,7 +40,12 @@ export function clicksRouter({ pool, cfg }) {
   const router = express.Router();
   router.get('/', async (req, res) => {
     const q = parse(clicksQuery, req.query);
-    res.json(await clicks.list(pool, { campaignId: q.campaign_id, from: q.from, to: q.to, tz: cfg.REPORT_TZ, page: q.page }));
+    res.json(
+      await clicks.list(pool, {
+        campaignId: q.campaign_id, from: q.from, to: q.to, tz: cfg.REPORT_TZ, page: q.page,
+        country: q.country, deviceType: q.device_type, isBot: q.is_bot, flowId: q.flow_id, landingId: q.landing_id, isUnique: q.is_unique,
+      }),
+    );
   });
   return router;
 }

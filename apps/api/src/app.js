@@ -8,6 +8,10 @@ import { offersRouter } from './routes/offers.js';
 import { campaignsRouter } from './routes/campaigns.js';
 import { clicksRouter, conversionsRouter, postbacksRouter, reportsRouter } from './routes/logs.js';
 import { domainsRouter, settingsRouter } from './routes/settings.js';
+import { flowsRouter } from './routes/flows.js';
+import { landingsRouter } from './routes/landings.js';
+import { botsRouter } from './routes/bots.js';
+import { metaRouter } from './routes/meta.js';
 import { sourcesRouter } from './routes/sources.js';
 import { payoutRulesRouter } from './routes/payoutRules.js';
 import { conversionTypesRouter } from './routes/conversionTypes.js';
@@ -19,9 +23,11 @@ import { conversionTypesRouter } from './routes/conversionTypes.js';
  * @param {object} [opts.store]            express-session store (Redis in production; memory if omitted)
  * @param {string} [opts.panelDir]         built panel to serve (apps/panel/dist)
  * @param {import('bullmq').Queue|null} [opts.queue]  outgoing postback queue (resend, CSV import)
+ * @param {object} [opts.kv]               uniqueness / sticky / click-limit store, read by the simulator
+ * @param {{lookup:Function}} [opts.geo]   GeoLite2 reader for the simulator
  * @param {Function} [opts.send]           HTTP sender for test postbacks (tests replace it)
  */
-export function createApiApp({ pool, cfg, store, panelDir, queue = null, send }) {
+export function createApiApp({ pool, cfg, store, panelDir, queue = null, send, kv, geo }) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
@@ -39,6 +45,10 @@ export function createApiApp({ pool, cfg, store, panelDir, queue = null, send })
   api.use('/clicks', auth, clicksRouter({ pool, cfg }));
   api.use('/conversions', auth, conversionsRouter({ pool, cfg, queue }));
   api.use('/postbacks', auth, postbacksRouter({ pool, queue }));
+  api.use('/landings', auth, landingsRouter({ pool, cfg }));
+  api.use('/bots', auth, botsRouter({ pool }));
+  api.use('/meta', auth, metaRouter());
+  api.use('/', auth, flowsRouter({ pool, kv, geo })); // /campaigns/:id/flows, /flows/:id, /campaigns/:id/simulate
   api.use('/sources', auth, sourcesRouter({ pool, send }));
   api.use('/payout-rules', auth, payoutRulesRouter({ pool }));
   api.use('/conversion-types', auth, conversionTypesRouter({ pool }));

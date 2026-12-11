@@ -82,7 +82,16 @@ async function readEntries(zipPath) {
  * version atomically.
  * @returns {Promise<{folder:string, files:number, warnings:string[]}>}
  */
-export async function extractOfferZip(zipPath, pagesDir, offerId) {
+export function extractOfferZip(zipPath, pagesDir, offerId) {
+  return extractZip(zipPath, pagesDir, `offer-${offerId}`);
+}
+
+/** Same for a landing: `<pagesDir>/landing-<id>/`. */
+export function extractLandingZip(zipPath, pagesDir, landingId) {
+  return extractZip(zipPath, pagesDir, `landing-${landingId}`);
+}
+
+async function extractZip(zipPath, pagesDir, folder) {
   const { zipfile, entries } = await readEntries(zipPath);
   try {
     if (entries.length > MAX_ENTRIES) throw new ZipError(`ZIP has more than ${MAX_ENTRIES} files`);
@@ -110,7 +119,6 @@ export async function extractOfferZip(zipPath, pagesDir, offerId) {
     }
 
     await fs.mkdir(pagesDir, { recursive: true });
-    const folder = `offer-${offerId}`;
     const finalDir = path.join(pagesDir, folder);
     const tmpDir = path.join(pagesDir, `.tmp-${folder}-${crypto.randomUUID()}`);
     await fs.mkdir(tmpDir);
@@ -153,4 +161,8 @@ export async function extractOfferZip(zipPath, pagesDir, offerId) {
 
 export async function removeOfferFolder(pagesDir, offerId) {
   await fs.rm(path.join(pagesDir, `offer-${offerId}`), { recursive: true, force: true });
+}
+
+export async function removeLandingFolder(pagesDir, landingId) {
+  await fs.rm(path.join(pagesDir, `landing-${landingId}`), { recursive: true, force: true });
 }

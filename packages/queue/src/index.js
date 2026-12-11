@@ -48,3 +48,28 @@ export async function enqueueJobs(queue, jobs, log = console) {
     }
   }
 }
+
+/** Key-value store on Redis with the same interface as core's createMemoryKv (uniqueness, sticky, click limits). */
+export function createRedisKv(redis) {
+  return {
+    async exists(key) {
+      return (await redis.exists(key)) === 1;
+    },
+    async setNx(key, ttlSec) {
+      return (await redis.set(key, '1', 'EX', ttlSec, 'NX')) === 'OK';
+    },
+    get: (key) => redis.get(key),
+    async set(key, value, ttlSec) {
+      if (ttlSec) await redis.set(key, value, 'EX', ttlSec);
+      else await redis.set(key, value);
+    },
+    async incr(key, expireAtMs = null) {
+      const n = await redis.incr(key);
+      if (n === 1 && expireAtMs) await redis.pexpireat(key, expireAtMs);
+      return n;
+    },
+    async count(key) {
+      return Number((await redis.get(key)) ?? 0);
+    },
+  };
+}

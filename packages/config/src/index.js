@@ -18,6 +18,9 @@ const schema = z.object({
   API_PORT: z.coerce.number().int().positive().default(3002),
   PAGES_DIR: z.string().min(1).default('./data/pages'),
   REPORT_TZ: z.string().min(1).default('Asia/Kolkata'),
+  // MaxMind GeoLite2 files (free account needed). Without them geo and ISP fields stay empty.
+  GEOIP_CITY_PATH: z.preprocess((v) => (v === '' ? undefined : v), z.string().optional()),
+  GEOIP_ASN_PATH: z.preprocess((v) => (v === '' ? undefined : v), z.string().optional()),
   LOGIN_MAX_ATTEMPTS: z.coerce.number().int().positive().default(10),
   LOGIN_WINDOW_MINUTES: z.coerce.number().int().positive().default(15),
   PUBLIC_SCHEME: z.enum(['http', 'https']).default('https'),
@@ -52,6 +55,8 @@ export function loadConfig({ env, exitOnError = true } = {}) {
   const cfg = {
     ...parsed.data,
     PAGES_DIR: path.resolve(ROOT_DIR, parsed.data.PAGES_DIR),
+    GEOIP_CITY_PATH: parsed.data.GEOIP_CITY_PATH && path.resolve(ROOT_DIR, parsed.data.GEOIP_CITY_PATH),
+    GEOIP_ASN_PATH: parsed.data.GEOIP_ASN_PATH && path.resolve(ROOT_DIR, parsed.data.GEOIP_ASN_PATH),
   };
   if (!env) cached = cfg;
   return cfg;

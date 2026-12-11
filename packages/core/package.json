@@ -8,6 +8,10 @@
     ".": "./src/index.js"
   },
   "dependencies": {
-    "nanoid": "^6.0.2"
+    "ipaddr.js": "^2.5.0",
+    "isbot": "^5.2.5",
+    "maxmind": "^5.1.1",
+    "nanoid": "^6.0.2",
+    "ua-parser-js": "1.0.42"
   }
 }

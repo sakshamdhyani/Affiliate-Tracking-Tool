@@ -1,10 +1,15 @@
+import { withTransaction } from '../helpers.js';
+import * as flows from './flows.js';
+
 const SELECT = `
   SELECT c.id, c.name, c.domain_id, d.host AS domain_host, c.alias, c.offer_id,
          o.name AS offer_name, o.type AS offer_type, c.source_id, s.name AS source_name,
-         c.mapping, c.status, c.created_at, c.updated_at
+         c.mapping, c.rotation, c.sticky, c.uniqueness_method, c.uniqueness_hours, c.timezone,
+         c.status, c.created_at, c.updated_at,
+         (SELECT count(*)::int FROM flows f WHERE f.campaign_id = c.id) AS flow_count
     FROM campaigns c
     JOIN domains d ON d.id = c.domain_id
-    JOIN offers  o ON o.id = c.offer_id
+    LEFT JOIN offers o ON o.id = c.offer_id
     LEFT JOIN sources s ON s.id = c.source_id`;
 
 export async function list(db) {
@@ -17,41 +22,65 @@ export async function get(db, id) {
   return rows[0] ?? null;
 }
 
-export async function create(db, { name, domainId, alias, offerId, sourceId, mapping, status = 'active' }) {
-  const { rows } = await db.query(
-    `INSERT INTO campaigns (name, domain_id, alias, offer_id, source_id, mapping, status)
-     VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-    [name, domainId, alias, offerId, sourceId, JSON.stringify(mapping), status],
-  );
-  return get(db, rows[0].id);
+const settingsCols = (c) => [
+  c.rotation ?? 'position',
+  c.sticky ?? false,
+  c.uniquenessMethod ?? 'ip_ua',
+  c.uniquenessHours ?? 24,
+  c.timezone ?? 'Asia/Kolkata',
+];
+
+/** Creates the campaign; with offerId it also gets its default flow, so the link works at once. */
+export async function create(db, c) {
+  const { name, domainId, alias, offerId = null, sourceId = null, mapping = [], status = 'active' } = c;
+  const id = await withTransaction(db, async (tx) => {
+    const { rows } = await tx.query(
+      `INSERT INTO campaigns (name, domain_id, alias, offer_id, source_id, mapping, status,
+                              rotation, sticky, uniqueness_method, uniqueness_hours, timezone)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`,
+      [name, domainId, alias, offerId, sourceId, JSON.stringify(mapping), status, ...settingsCols(c)],
+    );
+    if (offerId) {
+      const flow = await tx.query(
+        `INSERT INTO flows (campaign_id, name, type, position, schema) VALUES ($1, 'Default', 'default', 0, 'targets') RETURNING id`,
+        [rows[0].id],
+      );
+      await tx.query('INSERT INTO flow_targets (flow_id, offer_id, weight) VALUES ($1, $2, 100)', [flow.rows[0].id, offerId]);
+    }
+    return rows[0].id;
+  });
+  return get(db, id);
 }
 
-export async function update(db, id, { name, domainId, alias, offerId, sourceId, mapping, status }) {
+export async function update(db, id, c) {
   const { rowCount } = await db.query(
     `UPDATE campaigns
-        SET name = $2, domain_id = $3, alias = $4, offer_id = $5, source_id = $6, mapping = $7,
-            status = $8, updated_at = now()
+        SET name = $2, domain_id = $3, alias = $4, source_id = $5, mapping = $6, status = $7,
+            rotation = $8, sticky = $9, uniqueness_method = $10, uniqueness_hours = $11, timezone = $12,
+            updated_at = now()
       WHERE id = $1`,
-    [id, name, domainId, alias, offerId, sourceId, JSON.stringify(mapping), status],
+    [id, c.name, c.domainId, c.alias, c.sourceId, JSON.stringify(c.mapping), c.status, ...settingsCols(c)],
   );
   return rowCount ? get(db, id) : null;
 }
 
+const ROUTING_SELECT = `
+  SELECT c.id, c.name, c.status, c.alias, d.host AS domain_host, c.source_id, s.name AS source_name,
+         s.mapping AS source_mapping, c.mapping AS campaign_mapping,
+         c.rotation, c.sticky, c.uniqueness_method, c.uniqueness_hours, c.timezone
+    FROM campaigns c
+    JOIN domains d ON d.id = c.domain_id
+    LEFT JOIN sources s ON s.id = c.source_id`;
+
 /**
- * Click path lookup: campaign by host + alias, with what is needed to serve
- * its offer and to map parameters. Returns paused campaigns too; the caller decides.
+ * Click path: the campaign with its flows and their targets (offers and landings),
+ * by host + alias or by id. Returns paused campaigns too; the caller decides.
  */
-export async function findForClick(db, host, alias) {
-  const { rows } = await db.query(
-    `SELECT c.id, c.name, c.status, c.offer_id, o.name AS offer_name, o.type AS offer_type,
-            o.url AS offer_url, o.folder AS offer_folder,
-            c.source_id, s.name AS source_name, s.mapping AS source_mapping, c.mapping AS campaign_mapping
-       FROM campaigns c
-       JOIN domains d ON d.id = c.domain_id
-       JOIN offers  o ON o.id = c.offer_id
-       LEFT JOIN sources s ON s.id = c.source_id
-      WHERE d.host = lower($1) AND c.alias = $2`,
-    [host, alias],
-  );
-  return rows[0] ?? null;
+export async function loadForRouting(db, { host, alias, id }) {
+  const { rows } =
+    id !== undefined
+      ? await db.query(`${ROUTING_SELECT} WHERE c.id = $1`, [id])
+      : await db.query(`${ROUTING_SELECT} WHERE d.host = lower($1) AND c.alias = $2`, [host, alias]);
+  if (!rows[0]) return null;
+  return { ...rows[0], flows: await flows.listForCampaign(db, rows[0].id) };
 }

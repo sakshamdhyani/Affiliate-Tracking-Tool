@@ -5,7 +5,7 @@ import { HttpError, notFound, parse, parseId } from '../lib/http.js';
 import { trackingUrl } from '../lib/urls.js';
 import { mappingSchema, method, statusList, urlTemplate } from '../lib/schemas.js';
 
-const RESERVED_ALIASES = new Set(['p', 'api', 'internal', 'robots', 'favicon']);
+const RESERVED_ALIASES = new Set(['p', 'l', '_lp', 'api', 'internal', 'robots', 'favicon']);
 
 const campaignSchema = z.object({
   name: z.string().trim().min(1, 'Name is required').max(200),
@@ -17,7 +17,20 @@ const campaignSchema = z.object({
     .max(64)
     .regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/, 'Use letters, digits, "-" and "_" only')
     .refine((a) => !RESERVED_ALIASES.has(a.toLowerCase()), 'This alias is reserved'),
-  offer_id: z.coerce.number().int().positive(),
+  // Optional: with an offer the campaign gets a default flow pointing at it. Later changes happen in the flows.
+  offer_id: z.coerce.number().int().positive().nullable().optional().default(null),
+  rotation: z.enum(['position', 'weight']).default('position'),
+  sticky: z.boolean().default(false),
+  uniqueness_method: z.enum(['ip_ua', 'cookie']).default('ip_ua'),
+  uniqueness_hours: z.coerce.number().int().min(1).max(8760).default(24),
+  timezone: z.string().trim().min(1).max(64).default('Asia/Kolkata').refine((tz) => {
+    try {
+      new Intl.DateTimeFormat('en', { timeZone: tz });
+      return true;
+    } catch {
+      return false;
+    }
+  }, 'Unknown time zone'),
   source_id: z.coerce.number().int().positive().nullable().optional().default(null),
   mapping: mappingSchema,
   status: z.enum(['active', 'paused']).default('active'),
@@ -38,7 +51,7 @@ async function checkRefs(pool, data) {
   const domain = await domains.get(pool, data.domain_id);
   if (!domain) throw new HttpError(400, 'domain_id: domain not found');
   if (domain.is_admin) throw new HttpError(400, 'domain_id: the admin domain cannot be used for tracking links');
-  if (!(await offers.get(pool, data.offer_id))) throw new HttpError(400, 'offer_id: offer not found');
+  if (data.offer_id && !(await offers.get(pool, data.offer_id))) throw new HttpError(400, 'offer_id: offer not found');
   if (data.source_id && !(await sources.get(pool, data.source_id))) throw new HttpError(400, 'source_id: source not found');
 }
 
@@ -48,6 +61,11 @@ function toDb(data) {
     domainId: data.domain_id,
     alias: data.alias,
     offerId: data.offer_id,
+    rotation: data.rotation,
+    sticky: data.sticky,
+    uniquenessMethod: data.uniqueness_method,
+    uniquenessHours: data.uniqueness_hours,
+    timezone: data.timezone,
     sourceId: data.source_id,
     mapping: data.mapping,
     status: data.status,

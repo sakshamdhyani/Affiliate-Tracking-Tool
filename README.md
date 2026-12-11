@@ -3,11 +3,13 @@
 A self-hosted click tracker that replaces Keitaro for our affiliate traffic: it routes clicks, records them, matches
 conversions from the CRM and shows everything in an admin panel.
 
-**Current release: v0.2 — Affiliate-ready.** On top of v0.1 (tracking link → page or redirect with a real `subid`, CRM
+**Current release: v0.3 — Smart routing.** Every campaign now has flows (forced / regular / default) with filters (geo, ISP, device, OS, browser, language, bot, uniqueness, schedule, click limit, URL parameters …), weight or position rotation, sticky visitors, landings whose `{offer}` link opens the offer, actions (404, text, HTML, send to another campaign), own bot lists and a traffic simulator. Geo needs the optional GeoLite2 files (`GEOIP_CITY_PATH`, `GEOIP_ASN_PATH` in `.env`; free MaxMind account, not bundled); without them country/ISP stay empty.
+
+v0.2 — Affiliate-ready, on top of v0.1 (tracking link → page or redirect with a real `subid`, CRM
 postback → lead/sale): sources (affiliates) with parameter mapping, the affiliate's click ID saved on every click,
 statuses lead / sale / rejected / trash with allowed transitions and `tid` for repeat orders, CPL/CPA payout rules with
 the `payable` flag, outgoing postbacks to the affiliate and per campaign with retries and a resend button, a daily
-report and CSV import. Later releases (flows and filters, caching and queues, roles, Facebook) are **not** built yet; see
+report and CSV import. Later releases (caching and queues, roles, Facebook) are **not** built yet; see
 [`docs/release-plan.md`](docs/release-plan.md), [`docs/spec.md`](docs/spec.md) and [`docs/STATUS.md`](docs/STATUS.md) for where we are.
 
 ## How it fits together
@@ -99,11 +101,11 @@ npm run test:api     # Supertest against the tracker_test database
 ```
 
 The API tests drop and re-create the schema of `tracker_test` on every run (the name must end in `_test`) and use an
-in-memory session store, so they need PostgreSQL but not Redis. They cover test cases **T-0101 to T-0113** of the
+in-memory session store, so they need PostgreSQL but not Redis. They cover test cases **T-0101 to T-0113**, **T-0201 to T-0212** and **T-0301 to T-0312** of the
 release plan. Test names carry the case ID.
 
 `npm run smoke -- --host track.example.com --alias smoke --setup` makes a real click and real postbacks against a
-running server and checks the database and logs (use it after every deploy).
+running server and checks the database and logs (use it after every deploy). `npm run smoke:v03 -- --host track.localhost` checks bots, device flows, click limits and uniqueness through real Redis (click server running).
 
 ## Use it with the CRM
 

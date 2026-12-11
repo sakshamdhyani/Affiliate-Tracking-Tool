@@ -20,14 +20,14 @@ export async function insertIfAbsent(client, c) {
     `INSERT INTO conversions
        (subid, tid, status, revenue, revenue_currency, campaign_id, offer_id, source_id, external_id,
         sub_id_1, sub_id_2, sub_id_3, sub_id_4, sub_id_5,
-        payout, payout_currency, payout_model, payable, payout_rule_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+        payout, payout_currency, payout_model, payable, payout_rule_id, country)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
      ON CONFLICT (subid, tid) DO NOTHING
      RETURNING id, status, revenue, revenue_currency, payout, payout_currency, payout_model, payable, created_at, updated_at`,
     [
       c.subid, c.tid, c.status, c.revenue, c.revenueCurrency, c.campaignId, c.offerId, c.sourceId, c.externalId,
       c.sub1, c.sub2, c.sub3, c.sub4, c.sub5,
-      c.payout, c.payoutCurrency, c.payoutModel, c.payable, c.payoutRuleId,
+      c.payout, c.payoutCurrency, c.payoutModel, c.payable, c.payoutRuleId, c.country,
     ],
   );
   return rows[0] ?? null;

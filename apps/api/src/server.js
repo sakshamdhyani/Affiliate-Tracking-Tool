@@ -3,8 +3,9 @@ import path from 'node:path';
 import { createClient } from 'redis';
 import { RedisStore } from 'connect-redis';
 import { loadConfig, ROOT_DIR } from '@tracker/config';
+import { openGeo } from '@tracker/core';
 import { createPool } from '@tracker/db';
-import { createOutQueue } from '@tracker/queue';
+import { createOutQueue, createRedis, createRedisKv } from '@tracker/queue';
 import { createApiApp } from './app.js';
 
 const cfg = loadConfig();
@@ -17,6 +18,10 @@ await redis.connect();
 const queue = createOutQueue(cfg.REDIS_URL);
 queue.on('error', (err) => console.error('[api] queue error:', err.message));
 
+const kvRedis = createRedis(cfg.REDIS_URL);
+kvRedis.on('error', (err) => console.error('[api] redis (kv) error:', err.message));
+const geo = await openGeo({ cityPath: cfg.GEOIP_CITY_PATH, asnPath: cfg.GEOIP_ASN_PATH });
+
 const store = new RedisStore({ client: redis, prefix: 'trk:sess:', ttl: 7 * 24 * 60 * 60 });
 
 const panelDir = path.join(ROOT_DIR, 'apps/panel/dist');
@@ -25,6 +30,8 @@ const app = createApiApp({
   cfg,
   store,
   queue,
+  kv: createRedisKv(kvRedis),
+  geo,
   panelDir: fs.existsSync(path.join(panelDir, 'index.html')) ? panelDir : undefined,
 });
 
@@ -37,6 +44,7 @@ function shutdown(signal) {
   server.close(async () => {
     await redis.quit().catch(() => {});
     await queue.close().catch(() => {});
+    await kvRedis.quit().catch(() => {});
     await pool.end().catch(() => {});
     process.exit(0);
   });

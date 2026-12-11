@@ -81,7 +81,7 @@ const pool = createPool(cfg.DATABASE_URL, { max: 2 });
 try {
   if (doSetup) {
     const d = await domains.upsert(pool, { host });
-    let campaign = await campaigns.findForClick(pool, host, alias);
+    let campaign = await campaigns.loadForRouting(pool, { host, alias });
     if (!campaign) {
       const offer = await offers.create(pool, { name: 'Smoke test offer', type: 'redirect', url: 'https://example.com/?s={subid}' });
       await campaigns.create(pool, { name: 'Smoke test', domainId: d.id, alias, offerId: offer.id });

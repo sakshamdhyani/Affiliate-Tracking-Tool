@@ -6,6 +6,8 @@ import { api } from '../api.js';
 const LINKS = [
   ['/campaigns', 'Campaigns'],
   ['/offers', 'Offers'],
+  ['/landings', 'Landings'],
+  ['/bots', 'Bot lists'],
   ['/sources', 'Sources'],
   ['/payout-rules', 'Payout rules'],
   ['/report', 'Daily report'],

@@ -63,7 +63,7 @@ function RuleForm({ initial, sources, offers, onDone }) {
             ))}
           </select>
         </Field>
-        <Field label="Country (optional)" hint="2 letters. Used once geo lookup exists (v0.3).">
+        <Field label="Country (optional)" hint="2 letters. Matched against the visitor's country (needs the GeoLite2 files).">
           <input className={inputClass} maxLength={2} placeholder="IN" value={form.country} onChange={set('country')} />
         </Field>
         <Field label="Model" hint="CPL pays per lead (also if it becomes a sale or is rejected; not if trash). CPA pays on sale only.">

@@ -1,6 +1,6 @@
 # Project status
 
-_Last updated: 2026-12-11 — v0.1 verified locally and tagged; v0.2 built (see below)._
+_Last updated: 2026-12-11 — v0.1, v0.2 tagged; v0.3 built and verified locally (see the v0.3 section first)._
 
 ## Source documents
 
@@ -14,7 +14,43 @@ https://claude.ai/artifact/VrGatXc6tfzCN4j75eWSMc. If they change, update the co
 
 Working rule: **follow the release plan exactly, one release at a time. Do not add features from later releases.**
 
-## Where we are: v0.2 "Affiliate-ready" (built, verified locally; not deployed)
+## Where we are: v0.3 "Smart routing" (built, verified locally; not deployed)
+
+**`npm test` 160/160** (unit + API incl. T-0301 … T-0312), panel builds, migration 0003 up → down → up works on `tracker_test`
+and ran on the dev database (existing campaigns got a default flow + offer target), `npm run smoke:v03` passes through real
+Redis (bot → 404, device flow, click limit 2/day, uniqueness) and `smoke:v02` still passes. Panel checked in the browser:
+campaign form, flow list, simulator, bot lists, landings and click log load without errors.
+
+| Area | State |
+| --- | --- |
+| Migration `0003_smart_routing` | landings, flows, flow_targets, bot_ips, bot_user_agents; campaign routing settings; click enrichment + routing columns; `conversions.country` |
+| `packages/core` | enrichment (device, language, geo, bots), filters, flow engine (`chooseFlow` / `decideRoute` / `commitRoute`), memory kv |
+| `packages/queue` | `createRedisKv` (uniqueness, sticky, click-limit counters) |
+| `apps/click` | flow routing, landings (`/l/:id` files, `/_lp` and `/?_lp=1` landing → offer), actions, 3-hop limit |
+| `apps/api` | flows CRUD + reorder, simulator, landings (ZIP/URL), bot lists, meta lists, click-log filters |
+| `apps/panel` | flow editor in the campaign (filters, targets, up/down order), simulator, Landings, Bot lists, richer click log |
+
+### Decisions and assumptions in v0.3
+
+- **Geo needs the user's MaxMind account.** No GeoLite2 files are bundled or downloaded; set `GEOIP_CITY_PATH` / `GEOIP_ASN_PATH`. Without them country/region/city/ISP stay empty and country filters never match. Tests use a fake reader.
+- **`ua-parser-js` is pinned to 1.0.42** (MIT); 2.x is AGPL.
+- Evaluation only reads; uniqueness, click-limit counters and sticky are written when a real click is routed. The simulator never writes.
+- Sticky applies to any non-forced flow when the campaign has it on. Landing and offer are each picked by weight.
+- After a "send to campaign" hop the click row's `campaign_id` is the **final** campaign; max 3 hops, then 404 with reason `loop`. 404 clicks are recorded with `route_reason`; unknown or paused campaigns record nothing.
+- ISP filter is a case-insensitive substring; language is the primary subtag only; empty user agent counts as bot (switch in Bot lists).
+- Bot-list changes reach the click server within its cache TTL. Reserved aliases now include `p`, `l`, `_lp`.
+- Flow reorder uses up/down buttons instead of drag and drop.
+- `campaigns.offer_id` is nullable and ignored on edit; the offer given at creation only seeds the default flow.
+- Clicks sent without a User-Agent (such as the smoke scripts) are flagged `ua_empty` bots; harmless unless a flow filters on bots.
+- No `{country}` placeholder (not in the plan).
+
+### Known gaps / not verified
+
+1. Real geo lookup with GeoLite2 files (needs the owner's MaxMind licence key) and the `geoipupdate` cron on the server.
+2. Landing upload through the panel's file input was not clicked through (API upload is tested).
+3. Filter editor UI for every filter type was not hand-tested; API validation is covered by tests.
+
+## Earlier: v0.2 "Affiliate-ready" (built, verified locally; not deployed)
 
 v0.1 was verified on the Mac on 2026-12-11 (tests, build, smoke, panel click-through) and tagged `v0.1.0`.
 v0.2 is code-complete. **`npm test` 119/119** (unit + API incl. T-0201 … T-0212), panel builds, migration 0002 up → down → up
@@ -39,7 +75,7 @@ works, and `npm run smoke:v02` passes against real Postgres, real Redis, the cli
 - **Revenue when the CRM sends none stays empty.** The plan says "else the offer's default revenue", but no `offers.default_revenue` column is in the v0.2 database changes (the spec has it for later). **Owner decision (2026-12-11): leave it for the offer settings in v0.4.**
 - **Profit** is not defined in the plan; the report uses confirmed revenue − payable payout, per currency (hold revenue is shown separately). **Owner confirmed 2026-12-11.**
 - Conversions count in the report on the day they were first recorded, by current status. Unique clicks = distinct IP + user agent per day.
-- Rule country is stored and compared but no geo exists before v0.3, so a rule with a country never matches yet.
+- Rule country is stored and compared; since v0.3 it matches the click's country (needs geo files).
 - CSV import accepts `revenue` (or `payout`, as the CRM names it); it does not write to the incoming postback log, results are shown per line.
 - A new package `packages/queue` was added (not in the plan's layout) so the click server, API and worker share job options.
 
@@ -56,8 +92,8 @@ On the Windows PC, Windows Application Control blocks the native file `@rolldown
 
 ## Next steps
 
-1. Click through the v0.2 demo by hand in the panel, fix what shows.
-2. Tag `v0.2.0`, then start **v0.3 — Smart routing** (flows, filters, geo/device, bots, landings, uniqueness, simulation).
+1. Get GeoLite2 files (owner's MaxMind account) and try real country/ISP routing; hand-click the flow editor.
+2. Start **v0.4 — Ready for full traffic** (Redis caching of flows, offer default revenue, connection type and proxy detection).
 
 ## Handy commands
 
@@ -70,5 +106,6 @@ npm run migrate             # / migrate:down
 npm run admin:create -- you@example.com 'a-long-password'   # password arg needed when there is no terminal
 npm run dev:worker          # outgoing postbacks (needs Redis)
 npm run smoke:v02 -- --host track.localhost   # v0.2 end-to-end (click server + worker running)
+npm run smoke:v03 -- --host track.localhost   # v0.3 routing through real Redis (click server running)
 npm run domain:add -- track.localhost
 ```

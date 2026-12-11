@@ -80,7 +80,7 @@ try {
   if (!(await payoutRules.list(pool, { sourceId: source.id })).length) {
     await payoutRules.create(pool, { sourceId: source.id, offerId: null, country: null, model: 'CPL', amount: 200, currency: 'INR', validFrom: null, active: true });
   }
-  if (!(await campaigns.findForClick(pool, host, alias))) {
+  if (!(await campaigns.loadForRouting(pool, { host, alias }))) {
     const offer = await offers.create(pool, { name: 'Smoke v0.2 offer', type: 'redirect', url: 'https://example.com/?s={subid}&e={external_id}' });
     await campaigns.create(pool, { name: 'Smoke v0.2', domainId: d.id, alias, offerId: offer.id, sourceId: source.id, mapping: [] });
   }

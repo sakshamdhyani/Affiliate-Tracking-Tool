@@ -15,6 +15,8 @@ import Statuses from './pages/Statuses.jsx';
 import ConversionDetail from './pages/ConversionDetail.jsx';
 import OutgoingLog from './pages/OutgoingLog.jsx';
 import Report from './pages/Report.jsx';
+import Landings from './pages/Landings.jsx';
+import Bots from './pages/Bots.jsx';
 import Import from './pages/Import.jsx';
 
 export default function App() {
@@ -30,6 +32,8 @@ export default function App() {
     <Layout user={me.data.user}>
       <Routes>
         <Route path="/" element={<Navigate to="/campaigns" replace />} />
+        <Route path="/landings" element={<Landings />} />
+        <Route path="/bots" element={<Bots />} />
         <Route path="/offers" element={<Offers />} />
         <Route path="/campaigns" element={<Campaigns />} />
         <Route path="/clicks" element={<Clicks />} />

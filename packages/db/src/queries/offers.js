@@ -3,7 +3,7 @@ const COLS = 'id, name, type, url, folder, created_at, updated_at';
 export async function list(db) {
   const { rows } = await db.query(
     `SELECT o.id, o.name, o.type, o.url, o.folder, o.created_at, o.updated_at,
-            (SELECT count(*)::int FROM campaigns c WHERE c.offer_id = o.id) AS campaign_count
+            (SELECT count(DISTINCT f.campaign_id)::int FROM flow_targets t JOIN flows f ON f.id = t.flow_id WHERE t.offer_id = o.id) AS campaign_count
        FROM offers o ORDER BY o.id DESC`,
   );
   return rows;
@@ -44,7 +44,7 @@ export async function setFolder(db, id, folder) {
 }
 
 export async function countCampaigns(db, id) {
-  const { rows } = await db.query(`SELECT count(*)::int AS n FROM campaigns WHERE offer_id = $1`, [id]);
+  const { rows } = await db.query(`SELECT count(DISTINCT f.campaign_id)::int AS n FROM flow_targets t JOIN flows f ON f.id = t.flow_id WHERE t.offer_id = $1`, [id]);
   return rows[0].n;
 }
 

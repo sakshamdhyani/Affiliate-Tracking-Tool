@@ -37,7 +37,7 @@ doc in `docs/` and `docs/STATUS.md` in the same commit.
 `apps/click` (public click server), `apps/api` (private API; also serves the built panel), `apps/panel` (React + Vite +
 Tailwind + TanStack Query), `packages/core` (placeholders, subid, statuses, page rendering: shared by all apps),
 `packages/db` (pg, SQL queries, numbered migrations), `packages/config` (.env validation), `deploy/`, `tests/`, `docs/`.
-`apps/worker` (BullMQ worker: outgoing postbacks) and `packages/queue` (shared queue setup) arrived in v0.2.
+`apps/worker` (BullMQ worker: outgoing postbacks) and `packages/queue` (shared queue setup, Redis kv) arrived in v0.2; v0.3 added flows, filters, enrichment and the routing engine to `packages/core` (`routing.js`, `filters.js`, `enrich/`).
 
 ## Conventions
 
