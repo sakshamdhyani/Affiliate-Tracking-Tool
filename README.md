@@ -124,7 +124,7 @@ Spend that matches no clicks is listed under **Facebook → Unattributed spend**
 
 **Conversions API**: in the campaign, fill pixel ID, token and a test event code, press **Send test event**, check Events Manager → Test events, then remove the test code. Only clicks that arrived with `fbclid` are sent, up to 7 days after the click. If the CRM adds `ph=` or `em=` to its postback they are hashed at once and never stored in plain text. Results are under **Facebook events**.
 
-**Backups**: set `BACKUP_S3_*` (or `BACKUP_DIR`) and the worker backs up after 03:00 every day, keeping 14 daily and 8 weekly copies. Raw clicks are not included (summaries and conversions are). With `BACKUP_CHECK_DATABASE_URL` set, one backup a week is restored there and the row counts are compared. Redis is not backed up. To restore by hand: `pg_restore --clean --if-exists --no-owner -d <database> <file>`.
+**Backups**: set `BACKUP_S3_*` (or `BACKUP_DIR`) and the worker backs up after 03:00 every day, keeping 14 daily and 8 weekly copies. Raw clicks are not included (summaries and conversions are). With `BACKUP_CHECK_DATABASE_URL` set, one backup a week is restored there and the row counts are compared (the database user must be allowed to create that database, or own it already). Redis is not backed up. To restore by hand: `pg_restore --clean --if-exists --no-owner -d <database> <file>`.
 
 ## Tests
 
