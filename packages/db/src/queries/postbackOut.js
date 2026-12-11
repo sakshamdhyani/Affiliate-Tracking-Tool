@@ -1,4 +1,18 @@
 import { pageArgs, pageResult } from '../helpers.js';
+import { requireScope, seesAll } from '../scope.js';
+
+/** Which log rows a person may see; null = all. */
+function ownRows(scope, params) {
+  if (seesAll(scope)) return null;
+  if (requireScope(scope).role === 'affiliate') {
+    params.push(scope.sourceId);
+    return `(l.target_type IN ('source', 'test') AND l.target_id = $${params.length})`;
+  }
+  params.push(scope.userId);
+  const campaigns = `SELECT id FROM campaigns WHERE owner_user_id = $${params.length}`;
+  return `(l.conversion_id IN (SELECT id FROM conversions WHERE campaign_id IN (${campaigns}))
+    OR (l.target_type = 'campaign' AND l.target_id IN (SELECT id FROM campaign_postbacks WHERE campaign_id IN (${campaigns}))))`;
+}
 
 export async function insertAttempt(db, a) {
   const { rows } = await db.query(
@@ -10,8 +24,10 @@ export async function insertAttempt(db, a) {
   return rows[0].id;
 }
 
-export async function get(db, id) {
-  const { rows } = await db.query('SELECT * FROM postback_out_log WHERE id = $1', [id]);
+export async function get(db, scope, id) {
+  const params = [id];
+  const own = ownRows(scope, params);
+  const { rows } = await db.query(`SELECT l.* FROM postback_out_log l WHERE l.id = $1 ${own ? `AND ${own}` : ''}`, params);
   return rows[0] ?? null;
 }
 
@@ -19,9 +35,11 @@ const LIST_COLS = `l.id, l.conversion_id, l.status, l.target_type, l.target_id, 
   l.http_status, l.response, l.error, l.ok, l.will_retry, l.sent_at`;
 
 /** state: sent (2xx) | pending (failed, retry scheduled) | failed (failed, no more retries) */
-export async function list(db, { state, target, conversionId, page }) {
+export async function list(db, scope, { state, target, conversionId, page }) {
   const where = [];
   const params = [];
+  const own = ownRows(scope, params);
+  if (own) where.push(own);
   if (state === 'sent') where.push('l.ok');
   else if (state === 'pending') where.push('NOT l.ok AND l.will_retry');
   else if (state === 'failed') where.push('NOT l.ok AND NOT l.will_retry');

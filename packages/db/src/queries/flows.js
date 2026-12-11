@@ -9,7 +9,8 @@ async function withTargets(db, flows) {
     `SELECT t.id, t.flow_id, t.weight,
             CASE WHEN l.id IS NULL THEN NULL ELSE jsonb_build_object('id', l.id, 'name', l.name, 'type', l.type, 'url', l.url, 'folder', l.folder) END AS landing,
             CASE WHEN o.id IS NULL THEN NULL ELSE jsonb_build_object('id', o.id, 'name', o.name, 'type', o.type, 'url', o.url, 'folder', o.folder,
-                    'cap_daily', o.cap_daily, 'cap_timezone', o.cap_timezone, 'alt_offer_id', o.alt_offer_id) END AS offer
+                    'cap_daily', o.cap_daily, 'cap_timezone', o.cap_timezone, 'alt_offer_id', o.alt_offer_id,
+                    'monitor_down', o.monitor_down) END AS offer
        FROM flow_targets t
        LEFT JOIN landings l ON l.id = t.landing_id
        LEFT JOIN offers o ON o.id = t.offer_id

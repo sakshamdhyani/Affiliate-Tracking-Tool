@@ -1,3 +1,5 @@
+import { seesAll } from '../scope.js';
+
 const SELECT = `
   SELECT r.id, r.source_id, s.name AS source_name, r.offer_id, o.name AS offer_name, r.country,
          r.model, r.amount::float AS amount, r.currency, r.valid_from, r.active, r.created_at
@@ -5,10 +7,26 @@ const SELECT = `
     JOIN sources s ON s.id = r.source_id
     LEFT JOIN offers o ON o.id = r.offer_id`;
 
-export async function list(db, { sourceId } = {}) {
+export async function list(db, scope, { sourceId } = {}) {
+  const where = [];
+  const params = [];
+  if (sourceId) {
+    params.push(sourceId);
+    where.push(`r.source_id = $${params.length}`);
+  }
+  // A buyer sees the rules of the sources their campaigns use; an affiliate their own rates.
+  if (!seesAll(scope)) {
+    if (scope.role === 'buyer') {
+      params.push(scope.userId);
+      where.push(`r.source_id IN (SELECT source_id FROM campaigns WHERE owner_user_id = $${params.length})`);
+    } else {
+      params.push(scope.sourceId);
+      where.push(`r.source_id = $${params.length}`);
+    }
+  }
   const { rows } = await db.query(
-    `${SELECT} ${sourceId ? 'WHERE r.source_id = $1' : ''} ORDER BY r.source_id, r.id DESC`,
-    sourceId ? [sourceId] : [],
+    `${SELECT} ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY r.source_id, r.id DESC`,
+    params,
   );
   return rows;
 }

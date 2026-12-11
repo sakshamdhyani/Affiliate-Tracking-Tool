@@ -1,6 +1,6 @@
 # Project status
 
-_Last updated: 2026-12-11 — v0.4 built; verified by tests and CI, not yet run by hand (see the v0.4 section first)._
+_Last updated: 2026-12-11 — v0.5 built; verified by tests and CI, not yet run by hand (see the v0.5 section first)._
 
 ## Source documents
 
@@ -14,7 +14,49 @@ https://claude.ai/artifact/VrGatXc6tfzCN4j75eWSMc. If they change, update the co
 
 Working rule: **follow the release plan exactly, one release at a time. Do not add features from later releases.**
 
-## Where we are: v0.4 "Ready for full traffic" (code complete; not run by hand, not deployed)
+## Where we are: v0.5 "Team" (code complete; not run by hand, not deployed)
+
+Built on the Windows PC. There: 199 tests with a stand-in runner on a throwaway PostgreSQL 18, and migration 0005 down
+and up again with data. CI runs the real suite, Redis, the panel build and the smoke scripts.
+
+| Area | State |
+| --- | --- |
+| Migration `0005_team` | roles, source / revenue switch / forced password change on users, campaign owner, offer and landing creator, `audit_log`, `alert_settings`, `alert_sent`, `monitors`, `monitor_results` |
+| Access | every list query takes a scope; revenue removed from answers in one place; affiliates reach only `/api/portal/*` |
+| API | users, `/me/password`, audit, alerts, monitors, portal |
+| Worker / API | page monitors, health alerts; the API raises "worker down" |
+| Panel | menus by role, forced password change, Users, Alerts, Page monitors, Audit log, affiliate portal (6 screens) |
+
+### Owner decisions for v0.5 (2026-12-11)
+
+- The audit log is kept **12 months** (the spec said 2).
+- **No separate lead or sale Telegram alerts**; a campaign postback to Telegram covers that.
+
+### Open question
+
+- The spec's role table lets an affiliate **view their own payout rates**. The release plan lists no such screen or endpoint, so none was built. **Owner to decide.**
+
+### Assumptions in v0.5 (the plan was silent)
+
+- A deactivated user or a changed password ends sessions on their next request (the user is read on every request), instead of deleting rows from the session store. Nothing can be done with the old session.
+- Single records reached through an already checked parent (a campaign's flows and postbacks) are not scoped a second time inside the query.
+- Only the admin can: import CSV, change statuses, sources, payout rules, domains, bot lists, settings and users.
+- Buyers see every offer and landing by name, but the address only of their own; sources without their postback URL.
+- A buyer without the revenue switch: the CRM's `payout=` is removed from the incoming log, filled postback URLs show only the host, and a campaign postback may not use `{revenue}` or `{profit}`.
+- Affiliate source postbacks now send `{revenue}` empty. **A source URL that used `{revenue}` before v0.5 gets nothing there now.**
+- Affiliates see the campaign's alias, not its internal name.
+- In production, postbacks, test postbacks and page checks refuse private and local addresses (`ALLOW_PRIVATE_URLS=true` allows them).
+- A monitor that switched an offer off is undone with "Turn on" under Offers; a flow is turned on by editing it.
+- The temporary password is shown once to the admin, who passes it on; the tracker sends no email.
+
+### Not verified
+
+1. **Nothing was clicked in a browser**, including the affiliate portal on a phone. CI only proves the panel compiles.
+2. **No real Telegram message was sent**; tests use a stand-in. Needs the owner's bot token.
+3. Page checks against real sites over HTTPS, and the private-address block with real DNS.
+4. T-0509 was run by moving the clock, not by stopping a real worker.
+
+## Earlier: v0.4 "Ready for full traffic" (code complete; not run by hand, not deployed)
 
 Built on the Windows PC. Verified there with a throwaway PostgreSQL 18 and a stand-in test runner (182 tests, migration
 from v0.3 data, down to empty and up again). CI (Node 22, PostgreSQL 16, Redis 7) runs the real Vitest suite, the Redis
@@ -161,11 +203,12 @@ On the Windows PC, Windows Application Control blocks the native file `@rolldown
 
 ## Next steps
 
-1. On the Mac: `git pull`, `npm install`, `npm run migrate`, start click, API, worker and panel, and click through Dashboard, Reports, Domains, offer caps and exchange rates.
-2. Check that the CRM resends a postback that got an error.
-3. When the click-through in 1 passes, tag `v0.4.0`. Repeat the load test and report timing on the server at deploy time.
-4. Get GeoLite2 files (owner's MaxMind account) and try real country/ISP routing; hand-click the flow editor.
-5. Then **v0.5 — Team**.
+1. On the Mac: `git pull`, `npm install`, `npm run migrate`, add `APP_KEY` to `.env`, start click, API, worker and panel.
+2. Click through v0.4 (Dashboard, Reports, Domains, caps, exchange rates), then log in as admin, media buyer and affiliate (the v0.5 demo).
+3. Connect a Telegram bot under Alerts and press Test.
+4. Check that the CRM resends a postback that got an error.
+5. Get GeoLite2 files (owner's MaxMind account) and try real country/ISP routing.
+6. Owner: start the Meta setup for v1.0 now (the plan says it can take days). Then **v1.0 — Facebook**.
 
 ## Handy commands
 

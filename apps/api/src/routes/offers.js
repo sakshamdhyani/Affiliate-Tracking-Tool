@@ -4,7 +4,7 @@ import path from 'node:path';
 import express from 'express';
 import multer from 'multer';
 import { z } from 'zod';
-import { offers, domains } from '@tracker/db';
+import { SYSTEM, offers, domains } from '@tracker/db';
 import { buildPlaceholderContext, fillPlaceholders, renderLocalPage, setCapCounter } from '@tracker/core';
 import { HttpError, notFound, parse, parseId } from '../lib/http.js';
 import { extractOfferZip, removeOfferFolder, ZipError } from '../lib/zip.js';
@@ -49,7 +49,7 @@ export function offersRouter({ pool, cfg, kv }) {
   async function checkAlternative(data, id) {
     if (!data.alt_offer_id) return;
     if (data.alt_offer_id === id) throw new HttpError(400, 'alt_offer_id: an offer cannot be its own alternative');
-    if (!(await offers.get(pool, data.alt_offer_id))) throw new HttpError(400, 'alt_offer_id: unknown offer');
+    if (!(await offers.get(pool, SYSTEM, data.alt_offer_id))) throw new HttpError(400, 'alt_offer_id: unknown offer');
   }
 
   // A cap set during the day must count the conversions already received.
@@ -61,37 +61,55 @@ export function offersRouter({ pool, cfg, kv }) {
     limits: { fileSize: MAX_ZIP_BYTES, files: 1 },
   });
 
+  /** An offer the person may change: 404 if it does not exist, 403 if it is someone else's. */
+  async function editable(req) {
+    const offer = await offers.get(pool, req.scope, parseId(req.params.id));
+    if (!offer) throw notFound('Offer not found');
+    if (!offer.editable) throw new HttpError(403, 'You can only change offers you created');
+    return offer;
+  }
+
+  /** Someone who cannot see revenue must not wipe or set the default revenue by saving the form. */
+  const revenueFields = (req, data, before) =>
+    req.scope.canSeeRevenue
+      ? data
+      : { ...data, default_revenue: before?.default_revenue ?? null, default_revenue_currency: before?.default_revenue_currency ?? null };
+
   router.get('/', async (req, res) => {
-    res.json({ items: await offers.list(pool) });
+    res.json({ items: await offers.list(pool, req.scope) });
   });
 
   router.post('/', async (req, res) => {
     const data = parse(offerSchema, req.body ?? {});
     await checkAlternative(data, null);
-    res.status(201).json(await offers.create(pool, data));
+    res.status(201).json(await offers.create(pool, req.scope, revenueFields(req, data, null)));
   });
 
   router.get('/:id', async (req, res) => {
-    const offer = await offers.get(pool, parseId(req.params.id));
+    const offer = await offers.get(pool, req.scope, parseId(req.params.id));
     if (!offer) throw notFound('Offer not found');
     res.json(offer);
   });
 
   router.put('/:id', async (req, res) => {
-    const id = parseId(req.params.id);
     const data = parse(offerSchema, req.body ?? {});
-    const before = await offers.get(pool, id);
-    if (!before) throw notFound('Offer not found');
+    const before = await editable(req);
+    const id = before.id;
     await checkAlternative(data, id);
-    const offer = await offers.update(pool, id, data);
+    const offer = await offers.update(pool, id, revenueFields(req, data, before));
     await syncCap(id);
     if (before.type === 'local' && data.type === 'redirect') await removeOfferFolder(cfg.PAGES_DIR, id);
-    res.json(offer);
+    res.json({ ...offer, editable: true });
+  });
+
+  // Turns an offer that page monitoring switched off back on.
+  router.post('/:id/restore', async (req, res) => {
+    await offers.restore(pool, (await editable(req)).id);
+    res.json({ ok: true });
   });
 
   router.delete('/:id', async (req, res) => {
-    const id = parseId(req.params.id);
-    if (!(await offers.get(pool, id))) throw notFound('Offer not found');
+    const { id } = await editable(req);
     const used = await offers.countCampaigns(pool, id);
     if (used) throw new HttpError(409, `Offer is used by ${used} campaign(s); change them first`);
     await offers.remove(pool, id);
@@ -103,8 +121,7 @@ export function offersRouter({ pool, cfg, kv }) {
     const id = parseId(req.params.id);
     const file = req.file;
     try {
-      const offer = await offers.get(pool, id);
-      if (!offer) throw notFound('Offer not found');
+      const offer = await editable(req);
       if (offer.type !== 'local') throw new HttpError(400, 'Only local offers take a ZIP upload');
       if (!file) throw new HttpError(400, 'Attach the ZIP as form field "file"');
       let result;
@@ -123,8 +140,9 @@ export function offersRouter({ pool, cfg, kv }) {
 
   // Opens the page as a visitor would see it, with a sample subid.
   router.get('/:id/preview', async (req, res) => {
-    const offer = await offers.get(pool, parseId(req.params.id));
+    const offer = await offers.get(pool, req.scope, parseId(req.params.id));
     if (!offer) throw notFound('Offer not found');
+    if (offer.type === 'redirect' && !offer.editable) throw new HttpError(403, 'The URL of another person\'s offer is not shown');
     const ctx = buildPlaceholderContext({ subid: PREVIEW_SUBID, campaign_id: 0, offer_id: offer.id, params: req.query });
     if (offer.type === 'redirect') return res.redirect(302, fillPlaceholders(offer.url, ctx));
 

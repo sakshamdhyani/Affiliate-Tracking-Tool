@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api.js';
 import { formatTime } from '../format.js';
 import { Button, Card, DataTable, ErrorBox, Field, Notice, PageHeader, StatusBadge, inputClass } from '../components/ui.jsx';
+import { useUser } from '../components/user.js';
 
 function RuleForm({ initial, sources, offers, onDone }) {
   const qc = useQueryClient();
@@ -104,6 +105,7 @@ export default function PayoutRules() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['payout-rules'] }),
   });
   const ready = sources.data && offers.data;
+  const admin = useUser().role === 'admin';
 
   const columns = [
     { key: 'source_name', label: 'Affiliate' },
@@ -128,7 +130,7 @@ export default function PayoutRules() {
   return (
     <div>
       <PageHeader title="Payout rules">
-        <Button disabled={!ready || sources.data.items.length === 0} onClick={() => setEditing('new')}>New rule</Button>
+        {admin && <Button disabled={!ready || sources.data.items.length === 0} onClick={() => setEditing('new')}>New rule</Button>}
       </PageHeader>
       <p className="mb-3 text-sm text-slate-600">The most specific active rule wins (offer and country count as more specific). A conversion with no matching rule has no payout.</p>
       <ErrorBox error={rules.error ?? sources.error ?? offers.error ?? remove.error} />
@@ -136,7 +138,7 @@ export default function PayoutRules() {
       {editing && ready && (
         <RuleForm key={editing === 'new' ? 'new' : editing.id} initial={editing === 'new' ? null : editing} sources={sources.data.items} offers={offers.data.items} onDone={() => setEditing(null)} />
       )}
-      <DataTable columns={columns} rows={rules.data?.items} rowKey={(r) => r.id} empty="No payout rules yet." />
+      <DataTable columns={admin ? columns : columns.filter((c) => c.key !== 'actions')} rows={rules.data?.items} rowKey={(r) => r.id} empty="No payout rules yet." />
     </div>
   );
 }

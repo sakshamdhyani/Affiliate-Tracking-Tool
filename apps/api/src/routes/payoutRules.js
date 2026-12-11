@@ -1,6 +1,6 @@
 import express from 'express';
 import { z } from 'zod';
-import { offers, payoutRules, sources } from '@tracker/db';
+import { SYSTEM, offers, payoutRules, sources } from '@tracker/db';
 import { HttpError, notFound, parse, parseId } from '../lib/http.js';
 import { currency, optionalId } from '../lib/schemas.js';
 
@@ -24,8 +24,8 @@ const ruleSchema = z.object({
 });
 
 async function checkRefs(pool, d) {
-  if (!(await sources.get(pool, d.source_id))) throw new HttpError(400, 'source_id: source not found');
-  if (d.offer_id && !(await offers.get(pool, d.offer_id))) throw new HttpError(400, 'offer_id: offer not found');
+  if (!(await sources.get(pool, SYSTEM, d.source_id))) throw new HttpError(400, 'source_id: source not found');
+  if (d.offer_id && !(await offers.get(pool, SYSTEM, d.offer_id))) throw new HttpError(400, 'offer_id: offer not found');
 }
 
 const toDb = (d) => ({
@@ -42,7 +42,7 @@ export function payoutRulesRouter({ pool }) {
 
   router.get('/', async (req, res) => {
     const q = parse(z.object({ source_id: optionalId }), req.query);
-    res.json({ items: await payoutRules.list(pool, { sourceId: q.source_id }) });
+    res.json({ items: await payoutRules.list(pool, req.scope, { sourceId: q.source_id }) });
   });
 
   router.post('/', async (req, res) => {

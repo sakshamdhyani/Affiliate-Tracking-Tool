@@ -3,13 +3,15 @@
 A self-hosted click tracker that replaces Keitaro for our affiliate traffic: it routes clicks, records them, matches
 conversions from the CRM and shows everything in an admin panel.
 
-**Current release: v0.4 — Ready for full traffic.** Clicks are served from memory and queued in Redis, a worker writes them in batches, and hourly summaries back a report builder (3 groupings, filters, saved reports, CSV export) and a dashboard. Also: many domains with on-demand SSL, daily conversion caps with an alternative offer, exchange rates to INR (typed in by hand), 2-month raw click retention. Flows, filters, landings, bots and the simulator come from v0.3; geo needs the optional GeoLite2 files (`GEOIP_CITY_PATH`, `GEOIP_ASN_PATH`).
+**Current release: v0.5 — Team.** Admins, media buyers and affiliates have their own logins and the API gives each only their own data. Affiliates get a portal (overview, stats, conversions, links, their own postback). Also: audit log, Telegram alerts and page monitoring that can turn a broken flow off.
+
+v0.4 — Ready for full traffic: clicks served from memory and queued in Redis, a worker that writes them in batches, a report builder and dashboard on hourly summaries, many domains with on-demand SSL, daily conversion caps, exchange rates to INR (typed in by hand), 2-month raw click retention. Flows, filters, landings, bots and the simulator come from v0.3; geo needs the optional GeoLite2 files (`GEOIP_CITY_PATH`, `GEOIP_ASN_PATH`).
 
 v0.2 — Affiliate-ready, on top of v0.1 (tracking link → page or redirect with a real `subid`, CRM
 postback → lead/sale): sources (affiliates) with parameter mapping, the affiliate's click ID saved on every click,
 statuses lead / sale / rejected / trash with allowed transitions and `tid` for repeat orders, CPL/CPA payout rules with
 the `payable` flag, outgoing postbacks to the affiliate and per campaign with retries and a resend button, a daily
-report and CSV import. Later releases (caching and queues, roles, Facebook) are **not** built yet; see
+report and CSV import. Later releases (Facebook, polish) are **not** built yet; see
 [`docs/release-plan.md`](docs/release-plan.md), [`docs/spec.md`](docs/spec.md) and [`docs/STATUS.md`](docs/STATUS.md) for where we are.
 
 ## How it fits together
@@ -90,7 +92,16 @@ and put the connection strings in `.env` (`DATABASE_URL`, optionally `TEST_DATAB
 | `PAGES_DIR` | `./data/pages` | Where uploaded ZIP pages are unpacked (server: `/var/tracker/pages`) |
 | `REPORT_TZ` | `Asia/Kolkata` | Time zone for the log date filters |
 | `LOGIN_MAX_ATTEMPTS` / `LOGIN_WINDOW_MINUTES` | 10 / 15 | Login rate limit per IP |
+| `APP_KEY` | — (32+ chars) | Encrypts the Telegram bot token; needed for alerts |
+| `ALLOW_PRIVATE_URLS` | false | In production, postbacks and page checks to private addresses are refused unless true |
 | `PUBLIC_SCHEME` / `PUBLIC_PORT` | https / — | Used to build the tracking links shown in the panel (locally: `http` and `3001`) |
+
+## Team, alerts and page monitoring
+
+- **Users** (admin): create a login, choose its role, and give the temporary password to the person privately. They must change it at first login. A media buyer sees only their own campaigns (set the owner in the campaign form) and sees revenue and profit only if you switch it on. An affiliate is linked to one source and gets the portal.
+- **Alerts** (admin): set `APP_KEY` in `.env`, create a bot with @BotFather in Telegram, add it to your chat, then paste the token and chat ID in the panel and press **Test**.
+- **Page monitors**: watch a flow's or offer's page. Two failures in a row alert, turn the flow off or switch to the alternative offer. Nothing is turned back on by itself.
+- The **worker** must run for page checks and alerts; the API itself warns when the worker stops.
 
 ## Tests
 
@@ -101,7 +112,7 @@ npm run test:api     # Supertest against the tracker_test database
 ```
 
 The API tests drop and re-create the schema of `tracker_test` on every run (the name must end in `_test`) and use an
-in-memory session store, so they need PostgreSQL but not Redis. They cover test cases **T-0101 to T-0113**, **T-0201 to T-0212** and **T-0301 to T-0312** of the
+in-memory session store, so they need PostgreSQL but not Redis. They cover test cases **T-0101 to T-0113**, **T-0201 to T-0212**, **T-0301 to T-0312**, **T-0401 to T-0411** (the ones that need no server) and **T-0501 to T-0511** of the
 release plan. Test names carry the case ID.
 
 `npm run smoke -- --host track.example.com --alias smoke --setup` makes a real click and real postbacks against a
@@ -147,5 +158,5 @@ partition job arrives in v0.4).
 
 ## Roadmap
 
-v0.1 Walking skeleton → v0.2 Affiliate-ready → v0.3 Smart routing → v0.4 Ready for full traffic (this) → v0.5 Team →
+v0.1 Walking skeleton → v0.2 Affiliate-ready → v0.3 Smart routing → v0.4 Ready for full traffic → v0.5 Team (this) →
 v1.0 Facebook → v1.1 Polish. One release at a time; nothing from a later release is built early.

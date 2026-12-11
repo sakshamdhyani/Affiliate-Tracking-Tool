@@ -1,4 +1,5 @@
 import { pageArgs, pageResult, dateRangeSql } from '../helpers.js';
+import { trafficWhere } from '../scope.js';
 
 /** Locks and returns the conversion for (subid, tid), or null. Use inside a transaction. */
 export async function getForUpdate(client, subid, tid) {
@@ -81,9 +82,11 @@ const LIST_COLS = `v.id, v.subid, v.tid, v.status, v.revenue::float AS revenue, 
   v.campaign_id, c.name AS campaign_name, v.source_id, s.name AS source_name, v.offer_id,
   v.created_at, v.updated_at`;
 
-export async function list(db, { campaignId, sourceId, status, from, to, tz, page }) {
+export async function list(db, scope, { campaignId, sourceId, status, from, to, tz, page }) {
   const where = [];
   const params = [];
+  const own = trafficWhere(scope, 'v', params);
+  if (own) where.push(own);
   if (campaignId) {
     params.push(campaignId);
     where.push(`v.campaign_id = $${params.length}`);
@@ -113,7 +116,9 @@ export async function list(db, { campaignId, sourceId, status, from, to, tz, pag
 }
 
 /** One conversion with the rule that set its payout. */
-export async function get(db, id) {
+export async function get(db, scope, id) {
+  const params = [id];
+  const own = trafficWhere(scope, 'v', params);
   const { rows } = await db.query(
     `SELECT ${LIST_COLS}, v.sub_id_1, v.sub_id_2, v.sub_id_3, v.sub_id_4, v.sub_id_5, v.payout_rule_id,
             r.model AS rule_model, r.amount::float AS rule_amount, r.currency AS rule_currency
@@ -121,8 +126,8 @@ export async function get(db, id) {
        LEFT JOIN campaigns c ON c.id = v.campaign_id
        LEFT JOIN sources s ON s.id = v.source_id
        LEFT JOIN payout_rules r ON r.id = v.payout_rule_id
-      WHERE v.id = $1`,
-    [id],
+      WHERE v.id = $1 ${own ? `AND ${own}` : ''}`,
+    params,
   );
   return rows[0] ?? null;
 }

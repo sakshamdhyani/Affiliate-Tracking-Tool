@@ -20,7 +20,9 @@ export async function setCapCounter(kv, offer, now = new Date()) {
   await kv.set(capKey(offer, now), String(offer.used), ttlSec);
 }
 
+/** Full for today, or switched off by page monitoring: either way the alternative offer is used. */
 export async function isCapped(kv, offer, now = new Date()) {
+  if (offer?.monitor_down) return true;
   return Boolean(offer?.cap_daily) && (await kv.count(capKey(offer, now))) >= offer.cap_daily;
 }
 

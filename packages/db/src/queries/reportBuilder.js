@@ -2,6 +2,7 @@
 // grouping and filter field; otherwise raw clicks joined to conversions (kept for 2 months).
 // Money is in INR. Conversions count in their click's hour, or on their own date with basis "conversion".
 import { ALL_COUNTS, CONVERSION_COUNTS, CONVERSION_SUMS, IN_RANGE as between, TZ, oldestRawDay } from './stats.js';
+import { trafficFilter } from '../scope.js';
 
 // A date, not to_char(): much cheaper over millions of rows, and its text form is still YYYY-MM-DD.
 const LOCAL_DAY = (col) => `(${col} AT TIME ZONE ${TZ})::date`;
@@ -20,7 +21,7 @@ export const REPORT_FIELDS = ['day', 'hour', ...SUMMARY_FIELDS, ...RAW_FIELDS];
 const inSummary = (f) => f === 'day' || f === 'hour' || SUMMARY_FIELDS.includes(f);
 
 /** SQL of a field on one of the three inputs: 'stats', 'click' or 'conversion'. */
-function column(field, input, basis) {
+export function column(field, input, basis) {
   const time = { stats: 's.bucket', click: 'k.created_at', conversion: basis === 'conversion' ? 'v.created_at' : 'v.click_bucket' }[input];
   if (field === 'day') return LOCAL_DAY(time);
   if (field === 'hour') return `to_char(${time} AT TIME ZONE ${TZ}, 'HH24')`;
@@ -35,13 +36,15 @@ function column(field, input, basis) {
  * @returns {{sql:string, params:any[], groups:string[], source:'summary'|'raw'|'conversions'}}
  *   one row per group: g0, g1, g2 (the key), n0, n1, n2 (its name) and every counter.
  */
-export function buildReport(def) {
+export function buildReport(scope, def) {
   const { from, to, group_by: groups = [], filters = [], date_basis: basis = 'click' } = def;
   const fields = [...groups, ...filters.map((f) => f.field)];
   // Field names go into the SQL text, so only the known ones may pass.
   for (const f of fields) if (!REPORT_FIELDS.includes(f)) throw new Error(`unknown field "${f}"`);
 
   const params = [from, to, ...filters.map((f) => f.values.map(String))];
+  const narrow = trafficFilter(scope, params);
+  const scopeSql = (alias) => (narrow(alias) ? ` AND ${narrow(alias)}` : '');
   const filterSql = (input) =>
     filters.map((f, i) => ` AND COALESCE((${column(f.field, input, basis)})::text, '') = ANY($${3 + i}::text[])`).join('');
 
@@ -54,7 +57,7 @@ export function buildReport(def) {
     SELECT ${list([...select('conversion'), '0 AS clicks', '0 AS unique_clicks', '0 AS bots', '0 AS lp_clicks', CONVERSION_SUMS, '0 AS cost_inr'])}
       FROM conversions v JOIN conversion_types t ON t.status = v.status
       ${needsClick ? 'LEFT JOIN LATERAL (SELECT * FROM clicks c WHERE c.subid = v.subid ORDER BY c.created_at DESC LIMIT 1) k ON true' : ''}
-     WHERE ${between(basis === 'conversion' ? 'v.created_at' : 'v.click_bucket')}${filterSql('conversion')}
+     WHERE ${between(basis === 'conversion' ? 'v.created_at' : 'v.click_bucket')}${filterSql('conversion')}${scopeSql('v')}
      ${groupBy}`;
 
   let source;
@@ -66,7 +69,7 @@ export function buildReport(def) {
     source = 'summary';
     inner = `
       SELECT ${list([...select('stats'), ...ALL_COUNTS.map((c) => `s.${c}`)])}
-        FROM stats_hourly s WHERE ${between('s.bucket')}${filterSql('stats')}`;
+        FROM stats_hourly s WHERE ${between('s.bucket')}${filterSql('stats')}${scopeSql('s')}`;
   } else {
     source = 'raw';
     inner = `
@@ -79,7 +82,7 @@ export function buildReport(def) {
         ...CONVERSION_COUNTS.map((c) => `0 AS ${c}`),
         '0 AS cost_inr',
       ])}
-        FROM clicks k WHERE ${between('k.created_at')}${filterSql('click')}
+        FROM clicks k WHERE ${between('k.created_at')}${filterSql('click')}${scopeSql('k')}
         ${groupBy}
       UNION ALL ${conversionInput}`;
   }
@@ -128,8 +131,8 @@ export const toItem = (groups, row) => {
 };
 
 /** Raw reports only reach back as far as raw clicks are kept. */
-async function clampToRetention(db, def) {
-  if (buildReport(def).source !== 'raw') return { def, limitedFrom: null };
+async function clampToRetention(db, scope, def) {
+  if (buildReport(scope, def).source !== 'raw') return { def, limitedFrom: null };
   const oldest = await oldestRawDay(db);
   return def.from < oldest ? { def: { ...def, from: oldest }, limitedFrom: oldest } : { def, limitedFrom: null };
 }
@@ -140,16 +143,16 @@ export const MAX_ROWS = 5000;
 const sumRows = (rows) =>
   Object.fromEntries(ALL_COUNTS.map((c) => [c, Math.round(rows.reduce((sum, r) => sum + r[c], 0) * 10_000) / 10_000]));
 
-export async function query(db, definition) {
-  const { def, limitedFrom } = await clampToRetention(db, definition);
-  const { sql, params, groups, source } = buildReport(def);
+export async function query(db, scope, definition) {
+  const { def, limitedFrom } = await clampToRetention(db, scope, definition);
+  const { sql, params, groups, source } = buildReport(scope, def);
   const { rows } = await db.query(`${sql} LIMIT ${MAX_ROWS + 1}`, params);
   const truncated = rows.length > MAX_ROWS;
   // The totals are the sum of the rows, so the data is read once. Only a cut-off or ungrouped
   // report needs its own query, which must read the same input as the rows.
   let totals = !truncated && groups.length ? sumRows(rows) : null;
   if (!totals) {
-    const all = buildReport({ ...def, group_by: [], source: source === 'raw' ? 'raw' : def.source });
+    const all = buildReport(scope, { ...def, group_by: [], source: source === 'raw' ? 'raw' : def.source });
     totals = (await db.query(all.sql, all.params)).rows[0];
   }
   return {
@@ -166,9 +169,9 @@ export async function query(db, definition) {
  * Same report, batch by batch through a database cursor, so a large export uses little memory.
  * `write` is awaited, which lets a slow download pause the reading.
  */
-export async function stream(pool, definition, write, { batch = 2000 } = {}) {
-  const { def } = await clampToRetention(pool, definition);
-  const { sql, params, groups } = buildReport(def);
+export async function stream(pool, scope, definition, write, { batch = 2000 } = {}) {
+  const { def } = await clampToRetention(pool, scope, definition);
+  const { sql, params, groups } = buildReport(scope, def);
   const client = await pool.connect();
   try {
     await client.query('BEGIN');

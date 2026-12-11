@@ -20,6 +20,13 @@ import Domains from './pages/Domains.jsx';
 import Landings from './pages/Landings.jsx';
 import Bots from './pages/Bots.jsx';
 import Import from './pages/Import.jsx';
+import Users from './pages/Users.jsx';
+import Audit from './pages/Audit.jsx';
+import Alerts from './pages/Alerts.jsx';
+import Monitors from './pages/Monitors.jsx';
+import Account, { ForcedPasswordChange } from './pages/Account.jsx';
+import PortalApp from './portal/PortalApp.jsx';
+import { UserContext } from './components/user.js';
 
 export default function App() {
   const me = useQuery({ queryKey: ['me'], queryFn: () => api('/me') });
@@ -30,14 +37,33 @@ export default function App() {
     return <div className="p-8 text-red-700">Cannot reach the server: {me.error.message}</div>;
   }
 
+  // The server enforces all of this; the screens only avoid offering what would be refused.
+  const { user } = me.data;
+  if (user.must_change_password) return <ForcedPasswordChange user={user} />;
+  if (user.role === 'affiliate') return <PortalApp user={user} />;
+  const admin = user.role === 'admin';
+
   return (
-    <Layout user={me.data.user}>
+    <UserContext.Provider value={user}>
+    <Layout user={user}>
       <Routes>
         <Route path="/" element={<Navigate to="/dashboard" replace />} />
         <Route path="/dashboard" element={<Dashboard />} />
-        <Route path="/domains" element={<Domains />} />
+        <Route path="/monitors" element={<Monitors />} />
+        <Route path="/account" element={<Account />} />
+        {admin && (
+          <>
+            <Route path="/domains" element={<Domains />} />
+            <Route path="/bots" element={<Bots />} />
+            <Route path="/statuses" element={<Statuses />} />
+            <Route path="/import" element={<Import />} />
+            <Route path="/settings" element={<Settings />} />
+            <Route path="/users" element={<Users />} />
+            <Route path="/audit" element={<Audit />} />
+            <Route path="/alerts" element={<Alerts />} />
+          </>
+        )}
         <Route path="/landings" element={<Landings />} />
-        <Route path="/bots" element={<Bots />} />
         <Route path="/offers" element={<Offers />} />
         <Route path="/campaigns" element={<Campaigns />} />
         <Route path="/clicks" element={<Clicks />} />
@@ -45,14 +71,12 @@ export default function App() {
         <Route path="/conversions/:id" element={<ConversionDetail />} />
         <Route path="/sources" element={<Sources />} />
         <Route path="/payout-rules" element={<PayoutRules />} />
-        <Route path="/statuses" element={<Statuses />} />
         <Route path="/report" element={<Reports />} />
-        <Route path="/import" element={<Import />} />
         <Route path="/postbacks-out" element={<OutgoingLog />} />
         <Route path="/postbacks" element={<PostbackLog />} />
-        <Route path="/settings" element={<Settings />} />
         <Route path="*" element={<div className="p-4">Page not found.</div>} />
       </Routes>
     </Layout>
+    </UserContext.Provider>
   );
 }

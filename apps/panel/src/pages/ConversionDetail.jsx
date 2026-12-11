@@ -21,7 +21,7 @@ export default function ConversionDetail() {
     ['Campaign', c.campaign_name ?? `#${c.campaign_id}`],
     ['Affiliate', c.source_name ?? '—'],
     ['Click ID (external_id)', c.external_id ?? '—'],
-    ['Revenue (from CRM)', money(c.revenue, c.revenue_currency)],
+    ...('revenue' in c ? [['Revenue (from CRM)', money(c.revenue, c.revenue_currency)]] : []),
     ['Payout (to affiliate)', money(c.payout, c.payout_currency)],
     ['Payable now', c.payable ? 'yes' : 'no'],
     ['Payout rule used', c.payout_rule_id ? `#${c.payout_rule_id}: ${c.rule_model} ${c.rule_amount} ${c.rule_currency} (rule may have changed since)` : 'none'],

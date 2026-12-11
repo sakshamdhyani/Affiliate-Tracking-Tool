@@ -18,7 +18,7 @@ import http from 'node:http';
 import https from 'node:https';
 import crypto from 'node:crypto';
 import { loadConfig } from '@tracker/config';
-import { createPool, campaigns, domains, offers, settings } from '@tracker/db';
+import { SYSTEM, createPool, campaigns, domains, offers, settings } from '@tracker/db';
 import { announceChange, rowsWhenWritten } from './smoke-lib.mjs';
 
 function arg(name, fallback) {
@@ -84,8 +84,8 @@ try {
     const d = await domains.upsert(pool, { host });
     let campaign = await campaigns.loadForRouting(pool, { host, alias });
     if (!campaign) {
-      const offer = await offers.create(pool, { name: 'Smoke test offer', type: 'redirect', url: 'https://example.com/?s={subid}' });
-      await campaigns.create(pool, { name: 'Smoke test', domainId: d.id, alias, offerId: offer.id });
+      const offer = await offers.create(pool, SYSTEM, { name: 'Smoke test offer', type: 'redirect', url: 'https://example.com/?s={subid}' });
+      await campaigns.create(pool, SYSTEM, { name: 'Smoke test', domainId: d.id, alias, offerId: offer.id });
       console.log(`Created campaign "${alias}" on ${host}.`);
     }
     await announceChange(cfg);

@@ -24,6 +24,10 @@ const schema = z.object({
   LOGIN_MAX_ATTEMPTS: z.coerce.number().int().positive().default(10),
   LOGIN_WINDOW_MINUTES: z.coerce.number().int().positive().default(15),
   // Public IP of the server: shown in the DNS instructions and used by the domain check.
+  // Encrypts secrets kept in the database (the Telegram bot token). Needed to save one.
+  APP_KEY: z.preprocess((v) => v || undefined, z.string().min(32, 'APP_KEY must be at least 32 characters').optional()),
+  // In production, postback and monitor URLs must be public addresses unless this is "true".
+  ALLOW_PRIVATE_URLS: z.preprocess((v) => v === 'true', z.boolean()),
   SERVER_IP: z.preprocess((v) => (v === '' ? undefined : v), z.ipv4().optional()),
   PUBLIC_SCHEME: z.enum(['http', 'https']).default('https'),
   // Only for local development: port added to tracking links (empty on the server).

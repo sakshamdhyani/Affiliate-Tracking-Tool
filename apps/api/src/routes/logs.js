@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { STATUSES, countCapConversion, parseConversionCsv } from '@tracker/core';
 import { applyConversion, ConversionError, clicks, conversions, postbackLog, postbackOut, reports } from '@tracker/db';
 import { enqueueJobs, jobOptions } from '@tracker/queue';
+import { adminOnly } from '../auth.js';
 import { HttpError, notFound, parse, parseId } from '../lib/http.js';
 import { date, optionalId, page } from '../lib/schemas.js';
 
@@ -36,12 +37,34 @@ const reportQuery = z.object({ group: z.enum(['campaign', 'source']).default('ca
 
 const MAX_IMPORT_LINES = 5000;
 
+/**
+ * A filled postback URL can hold revenue or an affiliate's secrets. A buyer sees it in full only
+ * for their own campaign's postbacks, and only with the revenue switch; otherwise just the host.
+ */
+function redactOut(scope, row) {
+  if (scope.role === 'admin' || (scope.canSeeRevenue && row.target_type === 'campaign')) return row;
+  let url = '';
+  try {
+    url = `${new URL(row.url).origin}/…`;
+  } catch {
+    /* not a URL */
+  }
+  return { ...row, url, response: null };
+}
+
+/** In the CRM's postback `payout=` is our revenue. */
+function redactIn(scope, row) {
+  if (scope.canSeeRevenue) return row;
+  const strip = (data) => (data && typeof data === 'object' ? Object.fromEntries(Object.entries(data).filter(([k]) => !/^(payout|revenue|profit|sum|amount)$/i.test(k))) : data);
+  return { ...row, query: strip(row.query), body: strip(row.body), error: row.error };
+}
+
 export function clicksRouter({ pool, cfg }) {
   const router = express.Router();
   router.get('/', async (req, res) => {
     const q = parse(clicksQuery, req.query);
     res.json(
-      await clicks.list(pool, {
+      await clicks.list(pool, req.scope, {
         campaignId: q.campaign_id, from: q.from, to: q.to, tz: cfg.REPORT_TZ, page: q.page,
         country: q.country, deviceType: q.device_type, isBot: q.is_bot, flowId: q.flow_id, landingId: q.landing_id, isUnique: q.is_unique,
       }),
@@ -75,7 +98,7 @@ export function conversionsRouter({ pool, cfg, queue, kv }) {
   router.get('/', async (req, res) => {
     const q = parse(conversionsQuery, req.query);
     res.json(
-      await conversions.list(pool, {
+      await conversions.list(pool, req.scope, {
         campaignId: q.campaign_id, sourceId: q.source_id, status: q.status,
         from: q.from, to: q.to, tz: cfg.REPORT_TZ, page: q.page,
       }),
@@ -83,7 +106,7 @@ export function conversionsRouter({ pool, cfg, queue, kv }) {
   });
 
   // CSV text (Content-Type text/csv) or JSON { csv }. Columns: subid,status,revenue,currency,tid
-  router.post('/import', express.text({ type: ['text/csv', 'text/plain'], limit: '2mb' }), async (req, res) => {
+  router.post('/import', adminOnly, express.text({ type: ['text/csv', 'text/plain'], limit: '2mb' }), async (req, res) => {
     const text = typeof req.body === 'string' ? req.body : req.body?.csv;
     if (typeof text !== 'string' || !text.trim()) throw new HttpError(400, 'Send the CSV as text/csv or as { "csv": "…" }');
     let lines;
@@ -117,12 +140,12 @@ export function conversionsRouter({ pool, cfg, queue, kv }) {
 
   router.get('/:id', async (req, res) => {
     const id = parseId(req.params.id);
-    const conversion = await conversions.get(pool, id);
+    const conversion = await conversions.get(pool, req.scope, id);
     if (!conversion) throw notFound('Conversion not found');
     res.json({
       conversion,
       history: await conversions.history(pool, id),
-      outgoing: await postbackOut.forConversion(pool, id),
+      outgoing: (await postbackOut.forConversion(pool, id)).map((r) => redactOut(req.scope, r)),
     });
   });
   return router;
@@ -133,17 +156,19 @@ export function postbacksRouter({ pool, queue }) {
 
   router.get('/in', async (req, res) => {
     const q = parse(postbackQuery, req.query);
-    res.json(await postbackLog.list(pool, { outcome: q.outcome, page: q.page }));
+    const log = await postbackLog.list(pool, req.scope, { outcome: q.outcome, page: q.page });
+    res.json({ ...log, items: log.items.map((r) => redactIn(req.scope, r)) });
   });
 
   router.get('/out', async (req, res) => {
     const q = parse(outQuery, req.query);
-    res.json(await postbackOut.list(pool, { state: q.state, target: q.target, conversionId: q.conversion_id, page: q.page }));
+    const log = await postbackOut.list(pool, req.scope, { state: q.state, target: q.target, conversionId: q.conversion_id, page: q.page });
+    res.json({ ...log, items: log.items.map((r) => redactOut(req.scope, r)) });
   });
 
   // Sends the logged URL again as a new job (new job id), so the "never twice" id of the original is untouched.
   router.post('/out/:logId/resend', async (req, res) => {
-    const row = await postbackOut.get(pool, parseId(req.params.logId));
+    const row = await postbackOut.get(pool, req.scope, parseId(req.params.logId));
     if (!row) throw notFound('Log entry not found');
     if (!queue) throw new HttpError(503, 'The outgoing queue is not available');
     const jobId = `resend-${row.id}-${Date.now()}`;
@@ -166,7 +191,7 @@ export function reportsRouter({ pool, cfg }) {
     const q = parse(reportQuery, req.query);
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: cfg.REPORT_TZ }).format(new Date()); // YYYY-MM-DD
     const weekAgo = new Intl.DateTimeFormat('en-CA', { timeZone: cfg.REPORT_TZ }).format(new Date(Date.now() - 6 * 86_400_000));
-    res.json(await reports.daily(pool, { from: q.from ?? weekAgo, to: q.to ?? today, tz: cfg.REPORT_TZ, group: q.group }));
+    res.json(await reports.daily(pool, req.scope, { from: q.from ?? weekAgo, to: q.to ?? today, tz: cfg.REPORT_TZ, group: q.group }));
   });
   return router;
 }

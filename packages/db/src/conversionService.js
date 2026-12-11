@@ -59,7 +59,7 @@ export async function buildOutgoingJobs(db, { click, conversion, status }) {
     offerName: nameRows[0].offer_name ?? '',
     sourceName: source?.name ?? '',
   };
-  const ctx = buildPlaceholderContext({
+  const values = {
     ...clickFields(click, names),
     status,
     tid: conversion.tid,
@@ -69,7 +69,10 @@ export async function buildOutgoingJobs(db, { click, conversion, status }) {
     revenue_currency: conversion.revenue_currency ?? '',
     conversion_time: conversion.updated_at,
     params: { ...click.params, ...click.extra_params },
-  });
+  };
+  const ctx = buildPlaceholderContext(values);
+  // Affiliates never see revenue (release plan v0.5), not even through their own postback.
+  const affiliateCtx = buildPlaceholderContext({ ...values, revenue: '', revenue_currency: '' });
 
   const jobs = [];
   const add = (targetType, targetId, template, method) => {
@@ -80,7 +83,7 @@ export async function buildOutgoingJobs(db, { click, conversion, status }) {
         status,
         targetType,
         targetId,
-        url: fillPlaceholders(template, ctx),
+        url: fillPlaceholders(template, targetType === 'source' ? affiliateCtx : ctx),
         method,
       },
     });

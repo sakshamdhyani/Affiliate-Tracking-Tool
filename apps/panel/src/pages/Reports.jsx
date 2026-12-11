@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, download } from '../api.js';
 import { num, rupees, today } from '../format.js';
 import { Button, Card, ErrorBox, Notice, PageHeader, inputClass } from '../components/ui.jsx';
+import { useUser } from '../components/user.js';
 
 const FIELDS = {
   day: 'Date', hour: 'Hour', campaign_id: 'Campaign', source_id: 'Affiliate', offer_id: 'Offer', landing_id: 'Landing',
@@ -26,6 +27,7 @@ const METRICS = {
   profit_inr: ['Profit', rupees], roi: ['ROI', percent], cpa: ['CPA', orDash],
 };
 const DEFAULT_METRICS = ['clicks', 'unique_clicks', 'leads', 'sales', 'cr', 'revenue_confirmed_inr', 'revenue_hold_inr', 'payout_inr', 'profit_inr'];
+const REVENUE = /revenue|profit|^roi$|^epc$/;
 const SOURCE_LABEL = { summary: 'summary', raw: 'raw (last 2 months)', conversions: 'by conversion date' };
 const COUNTS = ['clicks', 'unique_clicks', 'bots', 'lp_clicks', 'leads', 'sales', 'rejected', 'trash',
   'revenue_hold_inr', 'revenue_confirmed_inr', 'revenue_rejected_inr', 'payout_inr', 'cost_inr'];
@@ -115,6 +117,8 @@ const initial = () => ({ from: today(-6), to: today(), group_by: ['day'], filter
 
 export default function Reports() {
   const qc = useQueryClient();
+  const { can_see_revenue: revenue } = useUser();
+  const allowed = (m) => revenue || !REVENUE.test(m);
   const [def, setDef] = useState(initial);
   const [filter, setFilter] = useState({ field: 'country', text: '' });
   const [applied, setApplied] = useState(initial);
@@ -220,7 +224,7 @@ export default function Reports() {
             ))}
           </div>
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-            {Object.entries(METRICS).map(([key, [label]]) => (
+            {Object.entries(METRICS).filter(([key]) => allowed(key)).map(([key, [label]]) => (
               <label key={key} className="flex items-center gap-1">
                 <input
                   type="checkbox"
@@ -254,13 +258,13 @@ export default function Reports() {
       </Card>
 
       <p className="mb-3 text-xs text-slate-500">
-        Money is in INR. Revenue, EPC and profit count confirmed (sale) money; profit also takes off payable payout. Bot clicks are shown separately.
+        Money is in INR.{revenue && ' Revenue, EPC and profit count confirmed (sale) money; profit also takes off payable payout.'} Bot clicks are shown separately.
       </p>
       <ErrorBox error={result.error ?? exportCsv.error ?? save.error ?? remove.error} />
       {result.data?.limited_from && <Notice tone="warn">Raw clicks are only kept from {result.data.limited_from}; earlier days are not included.</Notice>}
       {result.data?.truncated && <Notice tone="warn">Only the first rows are shown. Export CSV for the full report.</Notice>}
       {result.isPending && <div className="text-slate-500">Loading…</div>}
-      {result.data && <Table key={JSON.stringify(applied)} result={result.data} metrics={applied.metrics ?? DEFAULT_METRICS} />}
+      {result.data && <Table key={JSON.stringify(applied)} result={result.data} metrics={(applied.metrics ?? DEFAULT_METRICS).filter(allowed)} />}
     </div>
   );
 }

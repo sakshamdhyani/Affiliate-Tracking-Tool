@@ -4,9 +4,10 @@ import { createClient } from 'redis';
 import { RedisStore } from 'connect-redis';
 import { loadConfig, ROOT_DIR } from '@tracker/config';
 import { openGeo } from '@tracker/core';
-import { createPool, settings } from '@tracker/db';
+import { createAlerter, createPool, settings } from '@tracker/db';
 import { createOutQueue, createRedis, createRedisBus, createRedisKv, createRedisList } from '@tracker/queue';
 import { createApiApp } from './app.js';
+import { createWorkerWatch } from './workerWatch.js';
 
 const cfg = loadConfig();
 const pool = createPool(cfg.DATABASE_URL, { max: 5 });
@@ -26,6 +27,9 @@ const store = new RedisStore({ client: redis, prefix: 'trk:sess:', ttl: 7 * 24 *
 
 // Hourly summaries are bucketed in the reporting time zone of .env.
 await settings.set(pool, 'report_timezone', cfg.REPORT_TZ);
+
+const watchWorker = createWorkerWatch({ kv: createRedisKv(kvRedis), alert: createAlerter({ pool, appKey: cfg.APP_KEY }) });
+setInterval(() => watchWorker().catch((err) => console.error('[api] worker watch:', err.message)), 30_000).unref();
 
 const panelDir = path.join(ROOT_DIR, 'apps/panel/dist');
 const app = createApiApp({

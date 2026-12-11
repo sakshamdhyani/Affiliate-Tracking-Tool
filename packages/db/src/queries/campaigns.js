@@ -1,24 +1,29 @@
 import { withTransaction } from '../helpers.js';
 import * as flows from './flows.js';
+import { campaignWhere } from '../scope.js';
 
 const SELECT = `
   SELECT c.id, c.name, c.domain_id, d.host AS domain_host, c.alias, c.offer_id,
          o.name AS offer_name, o.type AS offer_type, c.source_id, s.name AS source_name,
          c.mapping, c.rotation, c.sticky, c.uniqueness_method, c.uniqueness_hours, c.timezone,
-         c.status, c.created_at, c.updated_at,
+         c.status, c.created_at, c.updated_at, c.owner_user_id,
          (SELECT count(*)::int FROM flows f WHERE f.campaign_id = c.id) AS flow_count
     FROM campaigns c
     JOIN domains d ON d.id = c.domain_id
     LEFT JOIN offers o ON o.id = c.offer_id
     LEFT JOIN sources s ON s.id = c.source_id`;
 
-export async function list(db) {
-  const { rows } = await db.query(`${SELECT} ORDER BY c.id DESC`);
+export async function list(db, scope) {
+  const params = [];
+  const own = campaignWhere(scope, 'c', params);
+  const { rows } = await db.query(`${SELECT} ${own ? `WHERE ${own}` : ''} ORDER BY c.id DESC`, params);
   return rows;
 }
 
-export async function get(db, id) {
-  const { rows } = await db.query(`${SELECT} WHERE c.id = $1`, [id]);
+export async function get(db, scope, id) {
+  const params = [id];
+  const own = campaignWhere(scope, 'c', params);
+  const { rows } = await db.query(`${SELECT} WHERE c.id = $1 ${own ? `AND ${own}` : ''}`, params);
   return rows[0] ?? null;
 }
 
@@ -31,14 +36,15 @@ const settingsCols = (c) => [
 ];
 
 /** Creates the campaign; with offerId it also gets its default flow, so the link works at once. */
-export async function create(db, c) {
+export async function create(db, scope, c) {
+  const ownerId = scope.role === 'buyer' ? scope.userId : (c.ownerUserId ?? scope.userId);
   const { name, domainId, alias, offerId = null, sourceId = null, mapping = [], status = 'active' } = c;
   const id = await withTransaction(db, async (tx) => {
     const { rows } = await tx.query(
       `INSERT INTO campaigns (name, domain_id, alias, offer_id, source_id, mapping, status,
-                              rotation, sticky, uniqueness_method, uniqueness_hours, timezone)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`,
-      [name, domainId, alias, offerId, sourceId, JSON.stringify(mapping), status, ...settingsCols(c)],
+                              rotation, sticky, uniqueness_method, uniqueness_hours, timezone, owner_user_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id`,
+      [name, domainId, alias, offerId, sourceId, JSON.stringify(mapping), status, ...settingsCols(c), ownerId],
     );
     if (offerId) {
       const flow = await tx.query(
@@ -49,19 +55,23 @@ export async function create(db, c) {
     }
     return rows[0].id;
   });
-  return get(db, id);
+  return get(db, scope, id);
 }
 
-export async function update(db, id, c) {
+export async function update(db, scope, id, c) {
+  const current = await get(db, scope, id);
+  if (!current) return null;
+  // Only an admin hands a campaign to someone else.
+  const ownerId = scope.role === 'buyer' || c.ownerUserId === undefined ? current.owner_user_id : c.ownerUserId;
   const { rowCount } = await db.query(
     `UPDATE campaigns
         SET name = $2, domain_id = $3, alias = $4, source_id = $5, mapping = $6, status = $7,
             rotation = $8, sticky = $9, uniqueness_method = $10, uniqueness_hours = $11, timezone = $12,
-            updated_at = now()
+            owner_user_id = $13, updated_at = now()
       WHERE id = $1`,
-    [id, c.name, c.domainId, c.alias, c.sourceId, JSON.stringify(c.mapping), c.status, ...settingsCols(c)],
+    [id, c.name, c.domainId, c.alias, c.sourceId, JSON.stringify(c.mapping), c.status, ...settingsCols(c), ownerId],
   );
-  return rowCount ? get(db, id) : null;
+  return rowCount ? get(db, scope, id) : null;
 }
 
 const ROUTING_SELECT = `

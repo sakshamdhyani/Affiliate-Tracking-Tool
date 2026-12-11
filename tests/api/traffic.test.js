@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import session from 'express-session';
 import { resolveCap, createMemoryKv } from '@tracker/core';
-import { reportBuilder, stats } from '@tracker/db';
+import { SYSTEM, reportBuilder, stats } from '@tracker/db';
 import { createClickPipeline, createMemoryBus, createMemoryClickCache, createMemoryList, drainClicks } from '@tracker/queue';
 import { createApiApp } from '../../apps/api/src/app.js';
 import { createClickApp } from '../../apps/click/src/app.js';
@@ -310,7 +310,7 @@ describe('v0.4 full traffic', () => {
       [seeded.campaign.id],
     );
     const batches = [];
-    await reportBuilder.stream(env.pool, { from: today(), to: today(), group_by: ['subid'] }, async (items) => batches.push(items.length), { batch: 1000 });
+    await reportBuilder.stream(env.pool, SYSTEM, { from: today(), to: today(), group_by: ['subid'] }, async (items) => batches.push(items.length), { batch: 1000 });
     expect(batches).toEqual([1000, 1000, 1000, 1000, 500]);
 
     const res = await agent.post('/api/reports/export').send({ from: today(), to: today(), group_by: ['sub_id_2'] }).expect(200);

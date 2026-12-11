@@ -1,12 +1,32 @@
+import { requireScope, seesAll } from '../scope.js';
+
 const COLS = `id, name, type, mapping, postback_url, postback_method, postback_statuses, active, created_at, updated_at`;
 
-export async function list(db) {
-  const { rows } = await db.query(`SELECT ${COLS} FROM sources ORDER BY id DESC`);
-  return rows;
+// An affiliate's postback URL can carry their secrets: only the admin and that affiliate see it.
+const forScope = (scope, row) => (row && !seesAll(scope) && scope.sourceId !== row.id ? { ...row, postback_url: null } : row);
+
+export async function list(db, scope) {
+  const own = requireScope(scope).role === 'affiliate';
+  const { rows } = await db.query(
+    `SELECT ${COLS} FROM sources ${own ? 'WHERE id = $1' : ''} ORDER BY id DESC`,
+    own ? [scope.sourceId] : [],
+  );
+  return rows.map((r) => forScope(scope, r));
 }
 
-export async function get(db, id) {
+export async function get(db, scope, id) {
+  if (requireScope(scope).role === 'affiliate' && id !== scope.sourceId) return null;
   const { rows } = await db.query(`SELECT ${COLS} FROM sources WHERE id = $1`, [id]);
+  return forScope(scope, rows[0] ?? null);
+}
+
+/** An affiliate's own postback settings: the source always comes from the scope, never from the request. */
+export async function updatePostback(db, scope, { url, method, statuses }) {
+  const { rows } = await db.query(
+    `UPDATE sources SET postback_url = $2, postback_method = $3, postback_statuses = $4, updated_at = now()
+      WHERE id = $1 RETURNING ${COLS}`,
+    [requireScope(scope).sourceId, url, method, statuses],
+  );
   return rows[0] ?? null;
 }
 

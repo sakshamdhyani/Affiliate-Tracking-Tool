@@ -4,7 +4,7 @@ import bcrypt from 'bcrypt';
 import { z } from 'zod';
 import { createSecretKey } from '@tracker/core';
 import { domains, settings, users } from '@tracker/db';
-import { BCRYPT_COST } from '../auth.js';
+import { BCRYPT_COST, keepSession } from '../auth.js';
 import { HttpError, parse } from '../lib/http.js';
 import { postbackUrl } from '../lib/urls.js';
 
@@ -54,7 +54,7 @@ export function settingsRouter({ pool, cfg }) {
         if (!ok) throw new HttpError(403, 'Current password is wrong');
       }
       if (data.new_password) {
-        await users.updatePassword(pool, user.id, await bcrypt.hash(data.new_password, BCRYPT_COST));
+        await keepSession(req, await users.updatePassword(pool, user.id, await bcrypt.hash(data.new_password, BCRYPT_COST)));
       }
       if (data.email) user = (await users.updateEmail(pool, user.id, data.email)) ?? user;
     }

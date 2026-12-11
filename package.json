@@ -1,6 +1,6 @@
 {
   "name": "affiliate-tracking-tool",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "description": "Self-hosted click tracker replacing Keitaro: click routing, conversions, postbacks.",
   "type": "module",

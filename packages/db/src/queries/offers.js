@@ -1,4 +1,6 @@
-const COLS = `id, name, type, url, folder, default_revenue::float AS default_revenue, default_revenue_currency,
+import { canEdit, requireScope } from '../scope.js';
+
+const COLS = `id, name, type, url, folder, created_by, monitor_down, default_revenue::float AS default_revenue, default_revenue_currency,
   cap_daily, cap_timezone, alt_offer_id, created_at, updated_at`;
 
 // Conversions counted against today's cap (the day in the offer's time zone): new ones that counted when created.
@@ -19,26 +21,35 @@ export async function capUsage(db, id = null) {
   return rows;
 }
 
-export async function list(db) {
+/** Marks what the person may change; another buyer's offer is usable but its URL is not shown. */
+const forScope = (scope, row) => {
+  if (!row) return row;
+  const editable = canEdit(scope, row.created_by);
+  return { ...row, editable, url: editable ? row.url : null };
+};
+
+export async function list(db, scope) {
+  requireScope(scope);
   const { rows } = await db.query(
-    `SELECT o.id, o.name, o.type, o.url, o.folder, o.created_at, o.updated_at,
+    `SELECT o.id, o.name, o.type, o.url, o.folder, o.created_at, o.updated_at, o.created_by, o.monitor_down,
             o.default_revenue::float AS default_revenue, o.default_revenue_currency, o.cap_daily, o.cap_timezone, o.alt_offer_id,
             CASE WHEN o.cap_daily IS NULL THEN NULL ELSE (${CAP_TODAY}) END AS cap_today,
             (SELECT count(DISTINCT f.campaign_id)::int FROM flow_targets t JOIN flows f ON f.id = t.flow_id WHERE t.offer_id = o.id) AS campaign_count
        FROM offers o ORDER BY o.id DESC`,
   );
-  return rows;
+  return rows.map((r) => forScope(scope, r));
 }
 
 /** What routing needs of every offer (alternative offers of a cap need not be in any flow). */
 export async function listForRouting(db) {
-  const { rows } = await db.query('SELECT id, name, type, url, folder, cap_daily, cap_timezone, alt_offer_id FROM offers');
+  const { rows } = await db.query('SELECT id, name, type, url, folder, cap_daily, cap_timezone, alt_offer_id, monitor_down FROM offers');
   return rows;
 }
 
-export async function get(db, id) {
+export async function get(db, scope, id) {
+  requireScope(scope);
   const { rows } = await db.query(`SELECT ${COLS} FROM offers WHERE id = $1`, [id]);
-  return rows[0] ?? null;
+  return forScope(scope, rows[0] ?? null);
 }
 
 const settingsValues = (d) => [
@@ -49,15 +60,17 @@ const settingsValues = (d) => [
   d.alt_offer_id ?? null,
 ];
 
-export async function create(db, d) {
+export async function create(db, scope, d) {
+  requireScope(scope);
   const { rows } = await db.query(
-    `INSERT INTO offers (name, type, url, default_revenue, default_revenue_currency, cap_daily, cap_timezone, alt_offer_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING ${COLS}`,
-    [d.name, d.type, d.type === 'redirect' ? d.url : null, ...settingsValues(d)],
+    `INSERT INTO offers (name, type, url, default_revenue, default_revenue_currency, cap_daily, cap_timezone, alt_offer_id, created_by)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING ${COLS}`,
+    [d.name, d.type, d.type === 'redirect' ? d.url : null, ...settingsValues(d), scope.userId],
   );
-  return rows[0];
+  return forScope(scope, rows[0]);
 }
 
+// The three changes below are only called after get() has shown the offer is editable.
 export async function update(db, id, d) {
   const { rows } = await db.query(
     `UPDATE offers
@@ -83,6 +96,12 @@ export async function setFolder(db, id, folder) {
 export async function countCampaigns(db, id) {
   const { rows } = await db.query(`SELECT count(DISTINCT f.campaign_id)::int AS n FROM flow_targets t JOIN flows f ON f.id = t.flow_id WHERE t.offer_id = $1`, [id]);
   return rows[0].n;
+}
+
+/** Turns an offer switched off by page monitoring back on. */
+export async function restore(db, id) {
+  const { rowCount } = await db.query('UPDATE offers SET monitor_down = false, updated_at = now() WHERE id = $1', [id]);
+  return rowCount > 0;
 }
 
 export async function remove(db, id) {

@@ -83,13 +83,14 @@ export default function Dashboard() {
     { key: 'name', label },
     { key: 'clicks', label: 'Clicks', render: (r) => num(r.clicks) },
     { key: 'conversions', label: 'Conversions', render: (r) => num(r.conversions) },
-    { key: 'profit_inr', label: 'Profit', render: (r) => rupees(r.profit_inr) },
+    // The server leaves revenue and profit out for people who may not see them.
+    ...('profit_inr' in d.today ? [{ key: 'profit_inr', label: 'Profit', render: (r) => rupees(r.profit_inr) }] : []),
   ];
   return (
     <div className="space-y-4">
       <PageHeader title="Dashboard" />
       <div className="grid gap-3 sm:grid-cols-3 xl:grid-cols-6">
-        {CARDS.map(([key, label, format]) => (
+        {CARDS.filter(([key]) => key in d.today).map(([key, label, format]) => (
           <Card key={key}>
             <div className="text-xs uppercase text-slate-500">{label}</div>
             <div className="text-xl font-semibold">{format(d.today[key])}</div>
@@ -111,7 +112,7 @@ export default function Dashboard() {
           <DataTable columns={top('Affiliate')} rows={d.top_sources} rowKey={(r) => r.id} empty="No affiliate traffic yet today." />
         </div>
       </div>
-      <Health health={d.health} />
+      {d.health && <Health health={d.health} />}
     </div>
   );
 }

@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api.js';
 import { PLACEHOLDER_HELP, STATUSES } from '../fields.js';
 import MappingEditor from '../components/MappingEditor.jsx';
+import { useUser } from '../components/user.js';
 import { Button, Card, DataTable, ErrorBox, Field, Notice, PageHeader, StatusBadge, inputClass } from '../components/ui.jsx';
 
 function SourceForm({ initial, onDone }) {
@@ -128,6 +129,7 @@ export default function Sources() {
   const q = useQuery({ queryKey: ['sources'], queryFn: () => api('/sources') });
   const qc = useQueryClient();
   const [editing, setEditing] = useState(null);
+  const admin = useUser().role === 'admin';
   const remove = useMutation({
     mutationFn: (id) => api(`/sources/${id}`, { method: 'DELETE' }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['sources'] }),
@@ -156,11 +158,11 @@ export default function Sources() {
   return (
     <div>
       <PageHeader title="Sources (affiliates)">
-        <Button onClick={() => setEditing('new')}>New source</Button>
+        {admin && <Button onClick={() => setEditing('new')}>New source</Button>}
       </PageHeader>
       <ErrorBox error={q.error ?? remove.error} />
       {editing && <SourceForm key={editing === 'new' ? 'new' : editing.id} initial={editing === 'new' ? null : editing} onDone={() => setEditing(null)} />}
-      <DataTable columns={columns} rows={q.data?.items} rowKey={(s) => s.id} empty="No sources yet." />
+      <DataTable columns={admin ? columns : columns.filter((c) => c.key !== 'actions' && c.key !== 'postback_url')} rows={q.data?.items} rowKey={(s) => s.id} empty="No sources yet." />
     </div>
   );
 }

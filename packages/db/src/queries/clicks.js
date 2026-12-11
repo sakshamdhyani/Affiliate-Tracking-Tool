@@ -1,6 +1,7 @@
 import { TRACKING_FIELDS } from '@tracker/core';
 import { pageArgs, pageResult, dateRangeSql } from '../helpers.js';
 import { insertClickRows } from './stats.js';
+import { trafficWhere } from '../scope.js';
 
 // What we learn about the visitor (release plan v0.3) and how the click was routed.
 const ENRICH = [
@@ -75,9 +76,11 @@ const LIST_COLS = [
   .join(', ');
 
 /** Click log: 50 per page, newest first. */
-export async function list(db, { campaignId, from, to, tz, page, country, deviceType, isBot, flowId, landingId, isUnique }) {
+export async function list(db, scope, { campaignId, from, to, tz, page, country, deviceType, isBot, flowId, landingId, isUnique }) {
   const where = [];
   const params = [];
+  const own = trafficWhere(scope, 'k', params);
+  if (own) where.push(own);
   const eq = (col, v) => {
     params.push(v);
     where.push(`${col} = $${params.length}`);

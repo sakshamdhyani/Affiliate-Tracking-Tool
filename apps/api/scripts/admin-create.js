@@ -37,7 +37,10 @@ const pool = createPool(cfg.DATABASE_URL, { max: 1 });
 try {
   const hash = await bcrypt.hash(password, BCRYPT_COST);
   const existing = await users.findByEmail(pool, email);
-  if (existing) {
+  if (existing && existing.role !== 'admin') {
+    console.error(`${existing.email} is a ${existing.role} login; manage it under Users in the panel.`);
+    process.exitCode = 1;
+  } else if (existing) {
     await users.updatePassword(pool, existing.id, hash);
     console.log(`Password updated for ${existing.email}.`);
   } else {

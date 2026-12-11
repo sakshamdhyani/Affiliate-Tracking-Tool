@@ -2,7 +2,7 @@
 import express from 'express';
 import { z } from 'zod';
 import { FILTER_TYPES, createBotChecker, createMemoryKv, decideRoute, enrichRequest, mapParams, mergeMappings, noGeo, visitorHashOf, resolveCap } from '@tracker/core';
-import { bots, campaigns, flows, landings, offers } from '@tracker/db';
+import { SYSTEM, bots, campaigns, flows, landings, offers } from '@tracker/db';
 import { HttpError, notFound, parse, parseId } from '../lib/http.js';
 import { urlTemplate } from '../lib/schemas.js';
 
@@ -81,14 +81,14 @@ const flowSchema = z
     if (f.schema === 'action' && !f.action) bad('action', 'Choose an action');
   });
 
-async function checkRefs(pool, campaignId, f) {
+async function checkRefs(pool, scope, campaignId, f) {
   for (const t of f.targets) {
-    if (t.offer_id && !(await offers.get(pool, t.offer_id))) throw new HttpError(400, `targets: offer ${t.offer_id} not found`);
-    if (t.landing_id && !(await landings.get(pool, t.landing_id))) throw new HttpError(400, `targets: landing ${t.landing_id} not found`);
+    if (t.offer_id && !(await offers.get(pool, scope, t.offer_id))) throw new HttpError(400, `targets: offer ${t.offer_id} not found`);
+    if (t.landing_id && !(await landings.get(pool, scope, t.landing_id))) throw new HttpError(400, `targets: landing ${t.landing_id} not found`);
   }
   if (f.action?.type === 'campaign') {
     if (f.action.campaign_id === campaignId) throw new HttpError(400, 'action: a campaign cannot send traffic to itself');
-    if (!(await campaigns.get(pool, f.action.campaign_id))) throw new HttpError(400, 'action: campaign not found');
+    if (!(await campaigns.get(pool, scope, f.action.campaign_id))) throw new HttpError(400, 'action: campaign not found');
   }
 }
 
@@ -118,24 +118,44 @@ export function flowsRouter({ pool, kv = createMemoryKv(), geo = noGeo }) {
 
   async function ownCampaign(req) {
     const id = parseId(req.params.id);
-    if (!(await campaigns.get(pool, id))) throw notFound('Campaign not found');
+    if (!(await campaigns.get(pool, req.scope, id))) throw notFound('Campaign not found');
     return id;
   }
 
+  /** A flow belongs to its campaign: whoever cannot see the campaign cannot see the flow. */
+  async function ownFlow(req) {
+    const flow = await flows.get(pool, parseId(req.params.id));
+    if (!flow || !(await campaigns.get(pool, req.scope, flow.campaign_id))) throw notFound('Flow not found');
+    return flow;
+  }
+
+  // Buyers pick offers and landings by name; the addresses behind them are not theirs to read.
+  const view = (req, flow) =>
+    req.scope.role === 'admin'
+      ? flow
+      : {
+          ...flow,
+          targets: flow.targets.map((t) => ({
+            ...t,
+            offer: t.offer && { ...t.offer, url: null },
+            landing: t.landing && { ...t.landing, url: null },
+          })),
+        };
+
   router.get('/campaigns/:id/flows', async (req, res) => {
-    res.json({ items: await flows.listForCampaign(pool, await ownCampaign(req)) });
+    res.json({ items: (await flows.listForCampaign(pool, await ownCampaign(req))).map((f) => view(req, f)) });
   });
 
   router.post('/campaigns/:id/flows', async (req, res) => {
     const cid = await ownCampaign(req);
     const f = parse(flowSchema, req.body ?? {});
-    await checkRefs(pool, cid, f);
+    await checkRefs(pool, req.scope, cid, f);
     const existing = await flows.listForCampaign(pool, cid);
     if (f.type === 'default' && existing.some((x) => x.type === 'default')) {
       throw new HttpError(409, 'This campaign already has a default flow');
     }
     const position = f.position ?? existing.reduce((m, x) => Math.max(m, x.position), -1) + 1;
-    res.status(201).json(await flows.create(pool, cid, toDb({ ...f, position })));
+    res.status(201).json(view(req, await flows.create(pool, cid, toDb({ ...f, position }))));
   });
 
   // Reorder: { ids: [flow ids in the new order] }
@@ -143,24 +163,23 @@ export function flowsRouter({ pool, kv = createMemoryKv(), geo = noGeo }) {
     const cid = await ownCampaign(req);
     const { ids } = parse(z.object({ ids: z.array(z.coerce.number().int().positive()).max(200) }), req.body ?? {});
     if (!(await flows.reorder(pool, cid, ids))) throw new HttpError(400, 'ids: every id must be a flow of this campaign');
-    res.json({ items: await flows.listForCampaign(pool, cid) });
+    res.json({ items: (await flows.listForCampaign(pool, cid)).map((f) => view(req, f)) });
   });
 
   router.put('/flows/:id', async (req, res) => {
-    const id = parseId(req.params.id);
-    const current = await flows.get(pool, id);
-    if (!current) throw notFound('Flow not found');
+    const current = await ownFlow(req);
+    const { id } = current;
     const f = parse(flowSchema, req.body ?? {});
-    await checkRefs(pool, current.campaign_id, f);
+    await checkRefs(pool, req.scope, current.campaign_id, f);
     if (f.type === 'default' && current.type !== 'default') {
       const others = await flows.listForCampaign(pool, current.campaign_id);
       if (others.some((x) => x.type === 'default')) throw new HttpError(409, 'This campaign already has a default flow');
     }
-    res.json(await flows.update(pool, id, toDb({ ...f, position: f.position ?? current.position })));
+    res.json(view(req, await flows.update(pool, id, toDb({ ...f, position: f.position ?? current.position }))));
   });
 
   router.delete('/flows/:id', async (req, res) => {
-    if (!(await flows.remove(pool, parseId(req.params.id)))) throw notFound('Flow not found');
+    await flows.remove(pool, (await ownFlow(req)).id);
     res.status(204).end();
   });
 
@@ -177,11 +196,12 @@ export function flowsRouter({ pool, kv = createMemoryKv(), geo = noGeo }) {
     const now = s.time ? new Date(s.time) : new Date();
     const route = await decideRoute({
       campaign,
-      loadCampaign: (cid) => campaigns.loadForRouting(pool, { id: cid }),
+      loadCampaign: async (cid) => ((await campaigns.get(pool, req.scope, cid)) ? campaigns.loadForRouting(pool, { id: cid }) : null),
       visitor, kv, visitorHash: visitorHashOf(s.ip, s.user_agent), now,
-      resolveOffer: (offer) => resolveCap(offer, { getOffer: (oid) => offers.get(pool, oid), kv, now }),
+      resolveOffer: (offer) => resolveCap(offer, { getOffer: (oid) => offers.get(pool, SYSTEM, oid), kv, now }),
     });
     const named = (x) => (x ? { id: x.id, name: x.name, type: x.type } : null);
+    const hideUrl = route.offer && !(await offers.get(pool, req.scope, route.offer.id))?.editable;
     res.json({
       visitor: enriched,
       result: {
@@ -191,7 +211,7 @@ export function flowsRouter({ pool, kv = createMemoryKv(), geo = noGeo }) {
         flow: route.flow ? { id: route.flow.id, name: route.flow.name, type: route.flow.type, schema: route.flow.schema } : null,
         landing: named(route.landing),
         offer: named(route.offer),
-        url: route.url ?? null,
+        url: hideUrl ? null : (route.url ?? null),
         hops: route.hops,
       },
       trace: route.trace,

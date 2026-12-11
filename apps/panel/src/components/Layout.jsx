@@ -3,23 +3,29 @@ import { NavLink } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api.js';
 
+// [path, label, who sees it: 'all' = admins and media buyers]
 const LINKS = [
-  ['/dashboard', 'Dashboard'],
-  ['/report', 'Reports'],
-  ['/campaigns', 'Campaigns'],
-  ['/offers', 'Offers'],
-  ['/landings', 'Landings'],
-  ['/bots', 'Bot lists'],
-  ['/sources', 'Sources'],
-  ['/payout-rules', 'Payout rules'],
-  ['/clicks', 'Click log'],
-  ['/conversions', 'Conversions'],
-  ['/import', 'Import CSV'],
-  ['/postbacks', 'Incoming postbacks'],
-  ['/postbacks-out', 'Outgoing postbacks'],
-  ['/domains', 'Domains'],
-  ['/statuses', 'Statuses'],
-  ['/settings', 'Settings'],
+  ['/dashboard', 'Dashboard', 'all'],
+  ['/report', 'Reports', 'all'],
+  ['/campaigns', 'Campaigns', 'all'],
+  ['/offers', 'Offers', 'all'],
+  ['/landings', 'Landings', 'all'],
+  ['/monitors', 'Page monitors', 'all'],
+  ['/bots', 'Bot lists', 'admin'],
+  ['/sources', 'Sources', 'all'],
+  ['/payout-rules', 'Payout rules', 'all'],
+  ['/clicks', 'Click log', 'all'],
+  ['/conversions', 'Conversions', 'all'],
+  ['/import', 'Import CSV', 'admin'],
+  ['/postbacks', 'Incoming postbacks', 'all'],
+  ['/postbacks-out', 'Outgoing postbacks', 'all'],
+  ['/domains', 'Domains', 'admin'],
+  ['/statuses', 'Statuses', 'admin'],
+  ['/users', 'Users', 'admin'],
+  ['/alerts', 'Alerts', 'admin'],
+  ['/audit', 'Audit log', 'admin'],
+  ['/settings', 'Settings', 'admin'],
+  ['/account', 'My password', 'buyer'],
 ];
 
 export default function Layout({ user, children }) {
@@ -56,7 +62,7 @@ export default function Layout({ user, children }) {
       >
         <div className="mb-4 hidden px-3 text-lg font-semibold md:block">Tracker</div>
         <ul className="space-y-1">
-          {LINKS.map(([to, label]) => (
+          {LINKS.filter(([, , who]) => who === 'all' || who === user.role).map(([to, label]) => (
             <li key={to}>
               <NavLink to={to} className={linkClass} onClick={() => setOpen(false)}>
                 {label}

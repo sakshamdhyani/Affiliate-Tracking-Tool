@@ -1,4 +1,5 @@
 import { dateRangeSql } from '../helpers.js';
+import { trafficWhere } from '../scope.js';
 
 const GROUPS = {
   campaign: { column: 'campaign_id', table: 'campaigns' },
@@ -22,7 +23,7 @@ function addMoney(target, currency, patch) {
  *  profit     = revenue_confirmed − payout, in the same currency
  * Conversions are counted on the day they were first recorded, by their current status.
  */
-export async function daily(db, { from, to, tz, group = 'campaign' }) {
+export async function daily(db, scope, { from, to, tz, group = 'campaign' }) {
   const g = GROUPS[group];
   if (!g) throw new Error(`unknown group "${group}"`);
 
@@ -32,6 +33,10 @@ export async function daily(db, { from, to, tz, group = 'campaign' }) {
   const convWhere = [];
   const convParams = [];
   dateRangeSql('v.created_at', { from, to, tz }, convWhere, convParams);
+  for (const [alias, where, params] of [['k', clickWhere, clickParams], ['v', convWhere, convParams]]) {
+    const own = trafficWhere(scope, alias, params);
+    if (own) where.push(own);
+  }
   const tzIdx = (params) => params.push(tz);
   const clickTz = tzIdx(clickParams);
   const convTz = tzIdx(convParams);

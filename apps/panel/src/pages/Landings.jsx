@@ -63,15 +63,15 @@ export default function Landings() {
     { key: 'id', label: 'ID' },
     { key: 'name', label: 'Name' },
     { key: 'type', label: 'Type' },
-    { key: 'where', label: 'Page', render: (l) => (l.type === 'redirect' ? <span className="break-all text-xs">{l.url}</span> : l.folder ? 'Uploaded' : 'No ZIP yet') },
+    { key: 'where', label: 'Page', render: (l) => (l.type === 'redirect' ? <span className="break-all text-xs">{l.url ?? '—'}</span> : l.folder ? 'Uploaded' : 'No ZIP yet') },
     { key: 'campaign_count', label: 'Campaigns' },
     {
       key: 'actions', label: '',
       render: (l) => (
         <div className="flex gap-2">
-          <a className="rounded-md border border-slate-300 px-3 py-2 text-sm" href={`/api/landings/${l.id}/preview`} target="_blank" rel="noreferrer">Preview</a>
-          <Button variant="secondary" onClick={() => setEditing(l)}>Edit</Button>
-          <Button variant="danger" onClick={() => window.confirm(`Delete landing “${l.name}”?`) && remove.mutate(l.id)}>Delete</Button>
+          {(l.editable || l.type === 'local') && <a className="rounded-md border border-slate-300 px-3 py-2 text-sm" href={`/api/landings/${l.id}/preview`} target="_blank" rel="noreferrer">Preview</a>}
+          {l.editable && <><Button variant="secondary" onClick={() => setEditing(l)}>Edit</Button>
+          <Button variant="danger" onClick={() => window.confirm(`Delete landing “${l.name}”?`) && remove.mutate(l.id)}>Delete</Button></>}
         </div>
       ),
     },

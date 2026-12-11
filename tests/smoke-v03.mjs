@@ -7,7 +7,7 @@
 //   a click limit of 2 per day → the third mobile click falls through to the default flow
 import http from 'node:http';
 import { loadConfig } from '@tracker/config';
-import { createPool, domains, offers } from '@tracker/db';
+import { SYSTEM, createPool, domains, offers } from '@tracker/db';
 import { announceChange, rowsWhenWritten } from './smoke-lib.mjs';
 
 const arg = (n, d) => { const i = process.argv.indexOf(`--${n}`); return i === -1 ? d : process.argv[i + 1]; };
@@ -33,7 +33,7 @@ try {
   const alias = 'smoke-v03';
   const d = await domains.upsert(pool, { host });
   await pool.query('DELETE FROM campaigns WHERE alias = $1 AND domain_id = $2', [alias, d.id]); // fresh run (cascades flows)
-  const mk = (name) => offers.create(pool, { name, type: 'redirect', url: `https://${name}.example.com/?s={subid}` });
+  const mk = (name) => offers.create(pool, SYSTEM, { name, type: 'redirect', url: `https://${name}.example.com/?s={subid}` });
   const [mobile, dflt] = [await mk('smoke-mobile'), await mk('smoke-default')];
   const c = (await pool.query(
     `INSERT INTO campaigns (name, domain_id, alias, status) VALUES ('Smoke v0.3', $1, $2, 'active') RETURNING id`, [d.id, alias])).rows[0];

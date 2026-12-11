@@ -5,9 +5,11 @@ import { formatTime } from '../format.js';
 import { PLACEHOLDER_HELP, STATUSES } from '../fields.js';
 import FlowEditor from '../components/FlowEditor.jsx';
 import MappingEditor from '../components/MappingEditor.jsx';
+import { useUser } from '../components/user.js';
 import { Button, Card, CopyButton, DataTable, ErrorBox, Field, Notice, PageHeader, StatusBadge, inputClass } from '../components/ui.jsx';
 
 function CampaignPostbacks({ campaignId }) {
+  const revenue = useUser().can_see_revenue;
   const qc = useQueryClient();
   const key = ['campaign-postbacks', campaignId];
   const list = useQuery({ queryKey: key, queryFn: () => api(`/campaigns/${campaignId}/postbacks`) });
@@ -41,7 +43,7 @@ function CampaignPostbacks({ campaignId }) {
         {list.data?.items.length === 0 && <li className="text-slate-500">None yet.</li>}
       </ul>
       <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
-        <input aria-label="Postback URL" className={inputClass} placeholder="https://api.telegram.org/bot<token>/sendMessage?chat_id=…&text={campaign_name} {status} {revenue}" value={draft.url} onChange={(e) => setDraft({ ...draft, url: e.target.value })} />
+        <input aria-label="Postback URL" className={inputClass} placeholder={`https://api.telegram.org/bot<token>/sendMessage?chat_id=…&text={campaign_name} {status}${revenue ? ' {revenue}' : ''}`} value={draft.url} onChange={(e) => setDraft({ ...draft, url: e.target.value })} />
         <select aria-label="Method" className={inputClass} value={draft.method} onChange={(e) => setDraft({ ...draft, method: e.target.value })}>
           <option>GET</option>
           <option>POST</option>
@@ -62,6 +64,9 @@ function CampaignPostbacks({ campaignId }) {
 function CampaignForm({ initial, domains, offers, sources, onDone }) {
   const qc = useQueryClient();
   const editing = Boolean(initial?.id);
+  const user = useUser();
+  const admin = user.role === 'admin';
+  const owners = useQuery({ queryKey: ['users'], queryFn: () => api('/users'), enabled: admin });
   const tracking = domains.filter((d) => !d.is_admin);
   const [form, setForm] = useState({
     name: initial?.name ?? '',
@@ -69,6 +74,7 @@ function CampaignForm({ initial, domains, offers, sources, onDone }) {
     alias: initial?.alias ?? '',
     offer_id: '',
     source_id: initial?.source_id ?? '',
+    owner_user_id: initial?.owner_user_id ?? user.id,
     mapping: initial?.mapping ?? [],
     status: initial?.status ?? 'active',
     rotation: initial?.rotation ?? 'position',
@@ -85,6 +91,7 @@ function CampaignForm({ initial, domains, offers, sources, onDone }) {
         offer_id: form.offer_id ? Number(form.offer_id) : null,
         uniqueness_hours: Number(form.uniqueness_hours),
         source_id: form.source_id ? Number(form.source_id) : null,
+        owner_user_id: admin ? Number(form.owner_user_id) : undefined,
         mapping: form.mapping.filter((m) => m.param.trim()),
       };
       return editing ? api(`/campaigns/${initial.id}`, { method: 'PUT', body }) : api('/campaigns', { method: 'POST', body });
@@ -166,6 +173,17 @@ function CampaignForm({ initial, domains, offers, sources, onDone }) {
             ))}
           </select>
         </Field>
+        {admin && (
+          <Field label="Owner" hint="A media buyer sees only the campaigns they own.">
+            <select className={inputClass} value={form.owner_user_id} onChange={set('owner_user_id')}>
+              {(owners.data?.items ?? [{ id: user.id, email: user.email, role: 'admin' }])
+                .filter((u) => u.role !== 'affiliate')
+                .map((u) => (
+                  <option key={u.id} value={u.id}>{u.email} ({u.role})</option>
+                ))}
+            </select>
+          </Field>
+        )}
         <Field label="Status">
           <select className={inputClass} value={form.status} onChange={set('status')}>
             <option value="active">Active</option>

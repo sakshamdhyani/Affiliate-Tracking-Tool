@@ -4,6 +4,7 @@ import express from 'express';
 import { z } from 'zod';
 import { QUEUE_ALERT_LENGTH } from '@tracker/queue';
 import { currency as currencyRates, dashboard } from '@tracker/db';
+import { adminOnly } from '../auth.js';
 import { notFound, parse } from '../lib/http.js';
 import { currency, date } from '../lib/schemas.js';
 
@@ -58,24 +59,25 @@ export function systemRouter(deps) {
   const router = express.Router();
   const { pool } = deps;
 
-  router.get('/health', async (req, res) => res.json(await health(deps)));
+  router.get('/health', adminOnly, async (req, res) => res.json(await health(deps)));
 
   router.get('/dashboard', async (req, res) => {
-    res.json({ ...(await dashboard.get(pool)), health: await health(deps) });
+    // Server health is the admin's business.
+    res.json({ ...(await dashboard.get(pool, req.scope)), health: req.scope.role === 'admin' ? await health(deps) : null });
   });
 
-  router.get('/currency-rates', async (req, res) => {
+  router.get('/currency-rates', adminOnly, async (req, res) => {
     const q = parse(z.object({ date }), req.query);
     res.json({ items: await currencyRates.list(pool, q), missing: await currencyRates.missing(pool) });
   });
 
-  router.put('/currency-rates', async (req, res) => {
+  router.put('/currency-rates', adminOnly, async (req, res) => {
     const r = parse(rateSchema, req.body ?? {});
     const updated = await currencyRates.set(pool, { date: r.date, currency: r.currency, rate: r.rate_to_inr });
     res.json({ conversions_updated: updated, items: await currencyRates.list(pool), missing: await currencyRates.missing(pool) });
   });
 
-  router.delete('/currency-rates/:date/:currency', async (req, res) => {
+  router.delete('/currency-rates/:date/:currency', adminOnly, async (req, res) => {
     const r = parse(rateSchema.omit({ rate_to_inr: true }), req.params);
     if (!(await currencyRates.remove(pool, r))) throw notFound('Rate not found');
     res.status(204).end();

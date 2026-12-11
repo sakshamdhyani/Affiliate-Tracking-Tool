@@ -2,7 +2,7 @@
 import express from 'express';
 import { z } from 'zod';
 import { inspectDomain } from '@tracker/core';
-import { campaigns, domains } from '@tracker/db';
+import { SYSTEM, campaigns, domains } from '@tracker/db';
 import { HttpError, notFound, parse, parseId } from '../lib/http.js';
 
 const domainSchema = z.object({
@@ -21,7 +21,7 @@ export function domainsRouter({ pool, cfg, inspect = inspectDomain }) {
 
   async function values(body) {
     const d = parse(domainSchema, body ?? {});
-    if (d.index_campaign_id && !(await campaigns.get(pool, d.index_campaign_id))) {
+    if (d.index_campaign_id && !(await campaigns.get(pool, SYSTEM, d.index_campaign_id))) {
       throw new HttpError(400, 'index_campaign_id: unknown campaign');
     }
     if (d.catch_404 && !d.index_campaign_id) throw new HttpError(400, 'catch_404: choose an index campaign first');
@@ -35,7 +35,9 @@ export function domainsRouter({ pool, cfg, inspect = inspectDomain }) {
   }
 
   router.get('/', async (req, res) => {
-    res.json({ items: await domains.list(pool), server_ip: cfg.SERVER_IP ?? null });
+    const items = await domains.list(pool);
+    if (req.scope.role !== 'admin') return res.json({ items: items.map(({ id, host, is_admin }) => ({ id, host, is_admin })) });
+    res.json({ items, server_ip: cfg.SERVER_IP ?? null });
   });
 
   router.post('/', async (req, res) => {

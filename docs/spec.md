@@ -168,7 +168,7 @@ Built-in bot user agents (`isbot`), bot IP list with CIDR ranges, empty user age
 
 ### Alerts and monitoring
 
-- Telegram alerts: conversion events, postback failures, Facebook import errors, server health.
+- Telegram alerts: postback failures, Facebook import errors, server health. No separate lead or sale alerts: a campaign postback to Telegram covers that (owner decision 2026-12-11).
 - Page monitoring: check a URL or text every few minutes; on failure turn the flow off and alert.
 
 ## Roles and permissions
@@ -224,7 +224,7 @@ Settings tables are small and cached in Redis; `clicks` is the only big table an
 
 ### Logs
 
-`postback_in_log`, `postback_out_log` (url, response code, attempt, next_retry_at), `fb_sync_log`, `capi_log`, `audit_log` (who changed what). Kept 2 months.
+`postback_in_log`, `postback_out_log` (url, response code, attempt, next_retry_at), `fb_sync_log`, `capi_log`, `audit_log` (who changed what). Kept 2 months, except `audit_log`: 12 months (owner decision 2026-12-11).
 
 ### Report summaries
 

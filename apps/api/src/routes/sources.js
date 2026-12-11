@@ -53,14 +53,14 @@ function sampleContext(source, status) {
 export function sourcesRouter({ pool, send = sendOnce }) {
   const router = express.Router();
 
-  router.get('/', async (req, res) => res.json({ items: await sources.list(pool) }));
+  router.get('/', async (req, res) => res.json({ items: await sources.list(pool, req.scope) }));
 
   router.post('/', async (req, res) => {
     res.status(201).json(await sources.create(pool, toDb(parse(sourceSchema, req.body ?? {}))));
   });
 
   router.get('/:id', async (req, res) => {
-    const s = await sources.get(pool, parseId(req.params.id));
+    const s = await sources.get(pool, req.scope, parseId(req.params.id));
     if (!s) throw notFound('Source not found');
     res.json(s);
   });
@@ -78,7 +78,7 @@ export function sourcesRouter({ pool, send = sendOnce }) {
   });
 
   router.post('/:id/test-postback', async (req, res) => {
-    const source = await sources.get(pool, parseId(req.params.id));
+    const source = await sources.get(pool, req.scope, parseId(req.params.id));
     if (!source) throw notFound('Source not found');
     if (!source.postback_url) throw new HttpError(400, 'This source has no postback URL');
     const { status } = parse(testSchema, req.body ?? {});

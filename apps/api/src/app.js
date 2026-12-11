@@ -2,7 +2,13 @@
 //   /api/auth/*  login, logout        /api/me   current user
 //   everything else under /api needs a session.
 import express from 'express';
-import { authRouter, requireAuth, sessionMiddleware } from './auth.js';
+import { outboundFetch, sendOnce } from '@tracker/core';
+import {
+  adminOnly, adminWrites, authRouter, maskRevenue, meRouter, passwordGate, requireAuth, requireRole, sessionMiddleware,
+} from './auth.js';
+import { auditLog } from './lib/audit.js';
+import { portalRouter } from './routes/portal.js';
+import { alertsRouter, auditRouter, monitorsRouter, usersRouter } from './routes/team.js';
 import { HttpError, errorHandler, requestId } from './lib/http.js';
 import { offersRouter } from './routes/offers.js';
 import { campaignsRouter } from './routes/campaigns.js';
@@ -21,7 +27,7 @@ import { conversionTypesRouter } from './routes/conversionTypes.js';
 
 const ENTITIES = {
   campaigns: 'campaign', flows: 'flow', offers: 'offer', landings: 'landing', sources: 'source',
-  domains: 'domain', bots: 'bots', settings: 'settings',
+  domains: 'domain', bots: 'bots', settings: 'settings', portal: 'source',
 };
 
 /** After a successful change, tells the click servers (before the answer goes out). */
@@ -29,7 +35,9 @@ function announceChanges(bus) {
   return (req, res, next) => {
     const [, root, id, action] = req.path.split('/');
     const entity = ENTITIES[root];
-    if (entity && req.method !== 'GET' && action !== 'simulate') {
+    // In the portal only the postback settings change what the click servers use.
+    const relevant = root !== 'portal' || req.method === 'PUT';
+    if (entity && relevant && req.method !== 'GET' && action !== 'simulate') {
       const end = res.end;
       res.end = function announce(...args) {
         res.end = end;
@@ -54,10 +62,13 @@ function announceChanges(bus) {
  * @param {{publish:Function}} [opts.bus]  tells the click servers what changed
  * @param {object} [opts.clickQueue]       {clicks, lp} — read by the health check
  * @param {Function} [opts.inspect]        DNS/SSL check (tests replace it)
+ * @param {Function} [opts.telegram]       Telegram sender for the alert test (tests replace it)
  */
 export function createApiApp({
-  pool, cfg, store, panelDir, queue = null, send, kv, geo, bus = null, clickQueue = null, inspect,
+  pool, cfg, store, panelDir, queue = null, send, kv, geo, bus = null, clickQueue = null, inspect, telegram,
 }) {
+  // Test postbacks go to addresses that buyers and affiliates typed in.
+  const sendOut = send ?? ((req) => sendOnce({ ...req, fetchImpl: outboundFetch(cfg) }));
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
@@ -72,24 +83,35 @@ export function createApiApp({
   if (bus) api.use(announceChanges(bus));
   api.use('/auth', authRouter({ pool, cfg }));
 
-  const auth = requireAuth(pool);
-  api.get('/me', auth, (req, res) => res.json({ user: { id: req.user.id, email: req.user.email, role: req.user.role } }));
-  api.use('/offers', auth, offersRouter({ pool, cfg, kv }));
-  api.use('/campaigns', auth, campaignsRouter({ pool, cfg }));
-  api.use('/clicks', auth, clicksRouter({ pool, cfg }));
-  api.use('/conversions', auth, conversionsRouter({ pool, cfg, queue, kv }));
-  api.use('/postbacks', auth, postbacksRouter({ pool, queue }));
-  api.use('/landings', auth, landingsRouter({ pool, cfg }));
-  api.use('/bots', auth, botsRouter({ pool }));
-  api.use('/meta', auth, metaRouter());
-  api.use('/', auth, flowsRouter({ pool, kv, geo })); // /campaigns/:id/flows, /flows/:id, /campaigns/:id/simulate
-  api.use('/sources', auth, sourcesRouter({ pool, send }));
-  api.use('/payout-rules', auth, payoutRulesRouter({ pool }));
-  api.use('/conversion-types', auth, conversionTypesRouter({ pool }));
-  api.use('/reports', auth, reportsRouter({ pool, cfg }), reportBuilderRouter({ pool }));
-  api.use('/settings', auth, settingsRouter({ pool, cfg }));
-  api.use('/domains', auth, domainsRouter({ pool, cfg, inspect }));
-  api.use('/', auth, systemRouter({ pool, kv, clickQueue, outQueue: queue, diskPath: cfg.PAGES_DIR }));
+  // Everything below needs a login. Order matters: each line narrows who gets further.
+  api.use(requireAuth(pool));
+  api.use(auditLog(pool));
+  api.use('/me', meRouter({ pool, cfg }));
+  api.use(passwordGate);
+  api.use('/portal', requireRole('affiliate'), portalRouter({ pool, cfg, send: sendOut }));
+
+  // The panel's own routes: admins and media buyers. Affiliates stop here with 403.
+  api.use(requireRole('admin', 'buyer'), maskRevenue);
+  api.use('/offers', offersRouter({ pool, cfg, kv }));
+  api.use('/campaigns', campaignsRouter({ pool, cfg }));
+  api.use('/clicks', clicksRouter({ pool, cfg }));
+  api.use('/conversions', conversionsRouter({ pool, cfg, queue, kv }));
+  api.use('/postbacks', postbacksRouter({ pool, queue }));
+  api.use('/landings', landingsRouter({ pool, cfg }));
+  api.use('/bots', adminOnly, botsRouter({ pool }));
+  api.use('/meta', metaRouter());
+  api.use('/', flowsRouter({ pool, kv, geo })); // /campaigns/:id/flows, /flows/:id, /campaigns/:id/simulate
+  api.use('/sources', adminWrites, sourcesRouter({ pool, send: sendOut }));
+  api.use('/payout-rules', adminWrites, payoutRulesRouter({ pool }));
+  api.use('/conversion-types', adminWrites, conversionTypesRouter({ pool }));
+  api.use('/reports', reportsRouter({ pool, cfg }), reportBuilderRouter({ pool }));
+  api.use('/settings', adminOnly, settingsRouter({ pool, cfg }));
+  api.use('/domains', adminWrites, domainsRouter({ pool, cfg, inspect }));
+  api.use('/users', adminOnly, usersRouter({ pool }));
+  api.use('/audit', adminOnly, auditRouter({ pool, cfg }));
+  api.use('/alerts', adminOnly, alertsRouter({ pool, cfg, telegram }));
+  api.use('/monitors', monitorsRouter({ pool }));
+  api.use('/', systemRouter({ pool, kv, clickQueue, outQueue: queue, diskPath: cfg.PAGES_DIR }));
   api.use((req, res, next) => next(new HttpError(404, 'Not found')));
   app.use('/api', api);
 

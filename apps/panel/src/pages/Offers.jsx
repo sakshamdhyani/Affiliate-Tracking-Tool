@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api.js';
 import { formatTime } from '../format.js';
 import { Button, Card, DataTable, ErrorBox, Field, Notice, PageHeader, inputClass } from '../components/ui.jsx';
+import { useUser } from '../components/user.js';
 
 const EMPTY = {
   name: '', type: 'redirect', url: '', default_revenue: '', default_revenue_currency: 'INR',
@@ -13,6 +14,7 @@ const numberOrNull = (v) => (v === '' || v === null ? null : Number(v));
 function OfferForm({ initial, offers, onDone }) {
   const qc = useQueryClient();
   const editing = Boolean(initial?.id);
+  const { can_see_revenue: revenue } = useUser();
   // Empty inputs hold '', the database holds null.
   const [form, setForm] = useState(() =>
     Object.fromEntries(Object.entries(EMPTY).map(([k, v]) => [k, initial?.[k] ?? v])),
@@ -98,12 +100,14 @@ function OfferForm({ initial, offers, onDone }) {
               </Field>
             </div>
           )}
+          {revenue && (
           <Field label="Default revenue (optional)" hint="Used when the CRM's postback has no payout.">
             <div className="flex gap-2">
               <input className={inputClass} type="number" step="any" min="0" value={form.default_revenue} onChange={(e) => setForm({ ...form, default_revenue: e.target.value })} />
               <input aria-label="Default revenue currency" className={`${inputClass} !w-24`} value={form.default_revenue_currency} onChange={(e) => setForm({ ...form, default_revenue_currency: e.target.value.toUpperCase() })} />
             </div>
           </Field>
+          )}
           <Field label="Daily conversion cap (optional)">
             <input className={inputClass} type="number" step="1" min="1" value={form.cap_daily} onChange={(e) => setForm({ ...form, cap_daily: e.target.value })} />
           </Field>
@@ -143,6 +147,11 @@ export default function Offers() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['offers'] }),
   });
 
+  const restore = useMutation({
+    mutationFn: (id) => api(`/offers/${id}/restore`, { method: 'POST' }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['offers'] }),
+  });
+
   const columns = [
     { key: 'id', label: 'ID' },
     { key: 'name', label: 'Name' },
@@ -151,7 +160,7 @@ export default function Offers() {
       key: 'target',
       label: 'Target',
       render: (o) =>
-        o.type === 'redirect' ? <span className="break-all">{o.url}</span> : o.folder ? 'ZIP uploaded' : <span className="text-amber-700">No ZIP yet</span>,
+        o.type === 'redirect' ? <span className="break-all">{o.url ?? '—'}</span> : o.folder ? 'ZIP uploaded' : <span className="text-amber-700">No ZIP yet</span>,
     },
     { key: 'campaign_count', label: 'Campaigns' },
     { key: 'cap', label: 'Today / cap', render: (o) => (o.cap_daily ? `${o.cap_today} / ${o.cap_daily}` : '—') },
@@ -161,15 +170,17 @@ export default function Offers() {
       label: '',
       render: (o) => (
         <div className="flex flex-wrap justify-end gap-2">
-          <a
+          {o.monitor_down && <span className="self-center text-xs font-medium text-red-700">Switched off by a page monitor</span>}
+          {o.monitor_down && o.editable && <Button variant="secondary" onClick={() => restore.mutate(o.id)}>Turn on</Button>}
+          {(o.editable || o.type === 'local') && <a
             className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm hover:bg-slate-100"
             href={`/api/offers/${o.id}/preview`}
             target="_blank"
             rel="noreferrer"
           >
             Preview
-          </a>
-          <Button variant="secondary" onClick={() => setEditing(o)}>
+          </a>}
+          {o.editable && <><Button variant="secondary" onClick={() => setEditing(o)}>
             Edit
           </Button>
           <Button
@@ -178,7 +189,7 @@ export default function Offers() {
             onClick={() => window.confirm(`Delete offer "${o.name}"?`) && remove.mutate(o.id)}
           >
             Delete
-          </Button>
+          </Button></>}
         </div>
       ),
     },
@@ -189,7 +200,7 @@ export default function Offers() {
       <PageHeader title="Offers">
         <Button onClick={() => setEditing('new')}>New offer</Button>
       </PageHeader>
-      <ErrorBox error={remove.error ?? offers.error} />
+      <ErrorBox error={remove.error ?? restore.error ?? offers.error} />
       {editing && (
         <OfferForm key={editing === 'new' ? 'new' : editing.id} initial={editing === 'new' ? null : editing} offers={offers.data?.items ?? []} onDone={() => setEditing(null)} />
       )}

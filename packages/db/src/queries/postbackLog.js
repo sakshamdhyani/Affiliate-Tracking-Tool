@@ -1,4 +1,5 @@
 import { pageArgs, pageResult } from '../helpers.js';
+import { trafficWhere } from '../scope.js';
 
 export async function insert(db, { method, query, body, ip, outcome, error }) {
   await db.query(
@@ -8,9 +9,12 @@ export async function insert(db, { method, query, body, ip, outcome, error }) {
   );
 }
 
-export async function list(db, { outcome, page }) {
+export async function list(db, scope, { outcome, page }) {
   const where = [];
   const params = [];
+  // The log has no campaign: a buyer sees the postbacks that belong to their conversions.
+  const own = trafficWhere(scope, 'v', params);
+  if (own) where.push(`COALESCE(query->>'subid', body->>'subid') IN (SELECT v.subid FROM conversions v WHERE ${own})`);
   if (outcome === 'error') {
     where.push(`outcome = 'error'`);
   } else if (outcome === 'ok') {

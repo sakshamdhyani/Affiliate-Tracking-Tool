@@ -12,7 +12,7 @@
 // Test data stays in the database (source "Smoke Aff", campaign alias smoke-v02).
 import http from 'node:http';
 import { loadConfig } from '@tracker/config';
-import { createPool, campaigns, domains, offers, payoutRules, settings, sources } from '@tracker/db';
+import { SYSTEM, createPool, campaigns, domains, offers, payoutRules, settings, sources } from '@tracker/db';
 import { announceChange, rowsWhenWritten } from './smoke-lib.mjs';
 
 function arg(name, fallback) {
@@ -71,19 +71,19 @@ const pool = createPool(cfg.DATABASE_URL, { max: 2 });
 try {
   const alias = 'smoke-v02';
   const d = await domains.upsert(pool, { host });
-  let source = (await sources.list(pool)).find((s) => s.name === 'Smoke Aff');
+  let source = (await sources.list(pool, SYSTEM)).find((s) => s.name === 'Smoke Aff');
   const sourceData = {
     name: 'Smoke Aff', type: 'affiliate', mapping: [{ param: 'click_id', field: 'external_id' }],
     postbackUrl: `${catcherUrl}?clickid={external_id}&status={status}&payout={payout}`, postbackMethod: 'GET',
     postbackStatuses: ['lead', 'sale', 'rejected', 'trash'], active: true,
   };
   source = source ? await sources.update(pool, source.id, sourceData) : await sources.create(pool, sourceData);
-  if (!(await payoutRules.list(pool, { sourceId: source.id })).length) {
+  if (!(await payoutRules.list(pool, SYSTEM, { sourceId: source.id })).length) {
     await payoutRules.create(pool, { sourceId: source.id, offerId: null, country: null, model: 'CPL', amount: 200, currency: 'INR', validFrom: null, active: true });
   }
   if (!(await campaigns.loadForRouting(pool, { host, alias }))) {
-    const offer = await offers.create(pool, { name: 'Smoke v0.2 offer', type: 'redirect', url: 'https://example.com/?s={subid}&e={external_id}' });
-    await campaigns.create(pool, { name: 'Smoke v0.2', domainId: d.id, alias, offerId: offer.id, sourceId: source.id, mapping: [] });
+    const offer = await offers.create(pool, SYSTEM, { name: 'Smoke v0.2 offer', type: 'redirect', url: 'https://example.com/?s={subid}&e={external_id}' });
+    await campaigns.create(pool, SYSTEM, { name: 'Smoke v0.2', domainId: d.id, alias, offerId: offer.id, sourceId: source.id, mapping: [] });
   }
   await announceChange(cfg);
   const key = await settings.get(pool, 'postback_key');

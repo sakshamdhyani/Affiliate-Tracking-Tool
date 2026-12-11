@@ -1,6 +1,7 @@
 // POST /api/reports/query, /export; GET/POST/PUT/DELETE /api/reports/saved (release plan v0.4).
 import express from 'express';
 import { z } from 'zod';
+import { isRevenueKey } from '@tracker/core';
 import { reportBuilder, savedReports } from '@tracker/db';
 import { notFound, parse, parseId } from '../lib/http.js';
 
@@ -55,21 +56,22 @@ export function reportBuilderRouter({ pool }) {
   const router = express.Router();
 
   router.post('/query', async (req, res) => {
-    res.json(await reportBuilder.query(pool, parse(definitionSchema, req.body ?? {})));
+    res.json(await reportBuilder.query(pool, req.scope, parse(definitionSchema, req.body ?? {})));
   });
 
   router.post('/export', async (req, res) => {
     const def = parse(definitionSchema, req.body ?? {});
+    const metrics = req.scope.canSeeRevenue ? CSV_METRICS : CSV_METRICS.filter((m) => !isRevenueKey(m));
     let started = false;
     const header = () => {
       if (started) return '';
       started = true;
       res.type('text/csv').set('Content-Disposition', `attachment; filename="report-${def.from}-${def.to}.csv"`);
-      return `${[...def.group_by, ...CSV_METRICS].join(',')}\n`;
+      return `${[...def.group_by, ...metrics].join(',')}\n`;
     };
     try {
-      await reportBuilder.stream(pool, def, async (items) => {
-        const lines = items.map((it) => [...it.names, ...CSV_METRICS.map((m) => it[m])].map(csvCell).join(','));
+      await reportBuilder.stream(pool, req.scope, def, async (items) => {
+        const lines = items.map((it) => [...it.names, ...metrics.map((m) => it[m])].map(csvCell).join(','));
         await writeSlowly(res, `${header()}${lines.join('\n')}\n`);
       });
     } catch (err) {
