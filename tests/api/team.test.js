@@ -16,6 +16,10 @@ const PASSWORD = 'a-much-better-password';
 const APP_KEY = 'k'.repeat(40);
 const quiet = { log() {}, warn() {}, error() {} };
 
+// Timestamps and the random test emails can contain "900" or "555" by chance: not what a leak scan is after.
+const scannable = (text) =>
+  text.replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, 'TIME').replace(/[a-z]+-[a-z0-9]+@example\.com/g, 'EMAIL');
+
 describe('v0.5 team', () => {
   let env;
   let admin;
@@ -116,7 +120,7 @@ describe('v0.5 team', () => {
       expect(res.status).toBe(200);
       // The sale brought 900 of revenue; none of it, nor anything of the other affiliate, may appear.
       // The one exception is the {revenue} in their saved URL template, which stays empty when sent.
-      const text = res.text.replaceAll('r={revenue}', '');
+      const text = scannable(res.text).replaceAll('r={revenue}', '');
       expect(text).not.toMatch(/revenue|profit|"epc"|"roi"|"cost|900|Secret Other|other\.example|other-secret|OTHER-1|go-other|555/i);
     }
   });
@@ -172,7 +176,7 @@ describe('v0.5 team', () => {
     const csv = await agent.post('/api/reports/export').send({ ...range, group_by: ['campaign_id'] }).expect(200);
     const header = csv.text.split('\n')[0];
     expect(header).toBe('campaign_id,clicks,unique_clicks,bots,lp_clicks,leads,sales,rejected,trash,conversions,payout_inr,cost_inr,cr,cpa');
-    expect(csv.text).not.toMatch(/900|go-other|Campaign go-other/);
+    expect(scannable(csv.text)).not.toMatch(/900|go-other|Campaign go-other/);
 
     // Every screen the buyer has, scanned the same way.
     const subid = (await env.pool.query(`SELECT subid FROM conversions WHERE external_id = 'RAHUL-1'`)).rows[0].subid;
@@ -190,7 +194,7 @@ describe('v0.5 team', () => {
       await agent.get('/api/clicks'),
     ]) {
       expect(res.status).toBe(200);
-      const text = res.text.replace('"can_see_revenue":false', '');
+      const text = scannable(res.text).replace('"can_see_revenue":false', '');
       expect(text).not.toMatch(/revenue|profit|"epc"|"roi"|900|go-other|OTHER-1/i);
     }
     // Offers are shared by all buyers (names, not addresses or revenue).
