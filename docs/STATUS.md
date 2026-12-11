@@ -42,12 +42,26 @@ tests, the panel build and the three smoke scripts against running click, worker
 - The reporting time zone is shown in Settings but set by `REPORT_TZ`; changing it does not re-bucket old summaries.
 - Domain status "Waiting for DNS" also covers a domain whose A record points elsewhere. Without `SERVER_IP` any A record counts.
 
+### Report speed, measured on the Windows PC (2026-12-11)
+
+3,000,000 clicks over 30 days (2.7 million summary rows), PostgreSQL 18 with default settings, after speed fixes:
+
+| Report | Before | After |
+| --- | --- | --- |
+| Campaign + affiliate (plan target: under 2 s) | 6–8 s | **2.1 s** |
+| Day + campaign + country | 29–33 s | 5.8 s |
+| Affiliate + country + device | 5–6 s | 2.3 s |
+| Dashboard | 3.1 s | about 0.35 s |
+
+So the 2 s target is **not quite met** on this data. About 1 s is reading the summary rows; the random test data barely compresses into summaries, and Postgres was not tuned. Measure again on real data and the server.
+Saved reports keep fixed dates, not "last 7 days".
+
 ### Not verified
 
 1. **Nothing was clicked in a browser.** The panel could not be built on the Windows PC; CI only proves it compiles.
 2. T-0401 load test (`tests/load/k6.js`) has not been run.
 3. T-0407 (real certificate) and the Caddyfile, PM2 and Redis settings need a server.
-4. Speed targets (p95 under 50 ms, 30-day report under 2 s) are not measured.
+4. The 50 ms click target is not measured with real Redis or on a server.
 5. Stopping a real Postgres or Redis under traffic was only simulated.
 
 ## Earlier: v0.3 "Smart routing" (built, verified locally; not deployed)

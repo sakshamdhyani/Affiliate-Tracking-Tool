@@ -1,25 +1,24 @@
 // Today against yesterday up to the same hour, from the hourly summaries (release plan v0.4).
-import { ALL_COUNTS } from './stats.js';
+import { ALL_COUNTS, TZ } from './stats.js';
 import { withMetrics } from './reportBuilder.js';
 
 const SUMS = ALL_COUNTS.map((c) => `COALESCE(sum(${c}), 0)::float AS ${c}`).join(', ');
-const BASE = `
-  WITH t AS (SELECT date_trunc('day', $1::timestamptz AT TIME ZONE report_tz()) AS today)`;
+// Plain expressions of $1 (not a joined row), so the index on the bucket is used.
+const TODAY = `date_trunc('day', $1::timestamptz AT TIME ZONE ${TZ})`;
+const startOfDay = (offset) => `(${TODAY} + interval '${offset} day') AT TIME ZONE ${TZ}`;
 
 export async function get(db, { now = new Date() } = {}) {
-  const local = '(s.bucket AT TIME ZONE report_tz())';
+  const local = `(s.bucket AT TIME ZONE ${TZ})`;
   const hours = await db.query(
-    `${BASE}
-     SELECT CASE WHEN ${local} >= t.today THEN 'today' ELSE 'yesterday' END AS day,
+    `SELECT CASE WHEN ${local} >= ${TODAY} THEN 'today' ELSE 'yesterday' END AS day,
             extract(hour FROM ${local})::int AS hour, ${SUMS}
-       FROM stats_hourly s, t
-      WHERE s.bucket >= (t.today - interval '1 day') AT TIME ZONE report_tz()
-        AND s.bucket < (t.today + interval '1 day') AT TIME ZONE report_tz()
+       FROM stats_hourly s
+      WHERE s.bucket >= ${startOfDay(-1)} AND s.bucket < ${startOfDay(1)}
       GROUP BY 1, 2 ORDER BY 1, 2`,
     [now],
   );
   const currentHour = (
-    await db.query('SELECT extract(hour FROM $1::timestamptz AT TIME ZONE report_tz())::int AS h', [now])
+    await db.query(`SELECT extract(hour FROM $1::timestamptz AT TIME ZONE ${TZ})::int AS h`, [now])
   ).rows[0].h;
 
   const total = (rows) => {
@@ -33,10 +32,9 @@ export async function get(db, { now = new Date() } = {}) {
   const top = async (column, table) =>
     (
       await db.query(
-        `${BASE}
-         SELECT s.${column} AS id, x.name, ${SUMS}
-           FROM stats_hourly s JOIN ${table} x ON x.id = s.${column}, t
-          WHERE s.bucket >= t.today AT TIME ZONE report_tz()
+        `SELECT s.${column} AS id, x.name, ${SUMS}
+           FROM stats_hourly s JOIN ${table} x ON x.id = s.${column}
+          WHERE s.bucket >= ${startOfDay(0)} AND s.bucket < ${startOfDay(1)}
           GROUP BY s.${column}, x.name ORDER BY sum(s.clicks) DESC, sum(s.leads) + sum(s.sales) DESC LIMIT 5`,
         [now],
       )

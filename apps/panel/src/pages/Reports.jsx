@@ -131,7 +131,8 @@ export default function Reports() {
     },
   });
   const remove = useMutation({ mutationFn: (id) => api(`/reports/saved/${id}`, { method: 'DELETE' }), onSuccess: refreshSaved });
-  const exportCsv = useMutation({ mutationFn: () => download('/reports/export', def, `report-${def.from}-${def.to}.csv`) });
+  // Exports the report on screen, not changes in the form that have not been run yet.
+  const exportCsv = useMutation({ mutationFn: () => download('/reports/export', applied, `report-${applied.from}-${applied.to}.csv`) });
 
   const set = (patch) => setDef((d) => ({ ...d, ...patch }));
   const setGroup = (i, value) => {
@@ -198,6 +199,11 @@ export default function Reports() {
               placeholder="Values, comma separated (IDs for campaigns…)"
               value={filter.text}
               onChange={(e) => setFilter({ ...filter, text: e.target.value })}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter') return;
+                e.preventDefault(); // add the filter, do not run the report without it
+                addFilter();
+              }}
             />
             <Button variant="secondary" onClick={addFilter}>
               Add filter

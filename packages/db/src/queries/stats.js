@@ -7,12 +7,20 @@ export const STATS_KEYS = [
 ];
 const CLICK_COUNTS = ['clicks', 'unique_clicks', 'bots', 'lp_clicks'];
 
+/**
+ * The reporting time zone, looked up once per query. A bare report_tz() call is evaluated
+ * for every row, which made reports over millions of rows many times slower.
+ */
+export const TZ = '(SELECT report_tz())';
+/** Same as the stats_bucket() database function, for use in queries over many rows. */
+const BUCKET = (col) => `date_trunc('hour', ${col} AT TIME ZONE ${TZ}) AT TIME ZONE ${TZ}`;
+
 const ADD_CLICKS = CLICK_COUNTS.map((c) => `${c} = s.${c} + EXCLUDED.${c}`).join(', ');
 const KEY_LIST = STATS_KEYS.join(', ');
 
 /** The click counters of a set of click rows (`from`), grouped into summary rows. Bots count only as bots. */
 export const clickCountsSql = (from) => `
-  SELECT stats_bucket(created_at) AS bucket, ${KEY_LIST},
+  SELECT ${BUCKET('created_at')} AS bucket, ${KEY_LIST},
          count(*) FILTER (WHERE NOT is_bot) AS clicks,
          count(*) FILTER (WHERE NOT is_bot AND is_unique_campaign) AS unique_clicks,
          count(*) FILTER (WHERE is_bot) AS bots,
@@ -105,8 +113,8 @@ export const CONVERSION_SUMS = `
   COALESCE(sum(v.payout_inr) FILTER (WHERE v.payable), 0) AS payout_inr`;
 
 // $1, $2 = first and last day (YYYY-MM-DD) in the reporting time zone.
-const IN_RANGE = (col) => `${col} >= ($1::date)::timestamp AT TIME ZONE report_tz()
-  AND ${col} < ($2::date + 1)::timestamp AT TIME ZONE report_tz()`;
+export const IN_RANGE = (col) => `${col} >= ($1::date)::timestamp AT TIME ZONE ${TZ}
+  AND ${col} < ($2::date + 1)::timestamp AT TIME ZONE ${TZ}`;
 
 /** The summaries as they should be for the range, computed from raw clicks and conversions. */
 const RAW_SQL = `

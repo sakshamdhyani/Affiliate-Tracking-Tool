@@ -1,9 +1,10 @@
 // Report builder (release plan v0.4). A report reads the hourly summaries when they hold every
 // grouping and filter field; otherwise raw clicks joined to conversions (kept for 2 months).
 // Money is in INR. Conversions count in their click's hour, or on their own date with basis "conversion".
-import { ALL_COUNTS, CONVERSION_COUNTS, CONVERSION_SUMS, oldestRawDay } from './stats.js';
+import { ALL_COUNTS, CONVERSION_COUNTS, CONVERSION_SUMS, IN_RANGE as between, TZ, oldestRawDay } from './stats.js';
 
-const LOCAL_DAY = (col) => `to_char(${col} AT TIME ZONE report_tz(), 'YYYY-MM-DD')`;
+// A date, not to_char(): much cheaper over millions of rows, and its text form is still YYYY-MM-DD.
+const LOCAL_DAY = (col) => `(${col} AT TIME ZONE ${TZ})::date`;
 const SUB_IDS = Array.from({ length: 30 }, (_, i) => `sub_id_${i + 1}`);
 
 // Fields held by the summaries; conversions keep their own copy of each.
@@ -22,15 +23,12 @@ const inSummary = (f) => f === 'day' || f === 'hour' || SUMMARY_FIELDS.includes(
 function column(field, input, basis) {
   const time = { stats: 's.bucket', click: 'k.created_at', conversion: basis === 'conversion' ? 'v.created_at' : 'v.click_bucket' }[input];
   if (field === 'day') return LOCAL_DAY(time);
-  if (field === 'hour') return `to_char(${time} AT TIME ZONE report_tz(), 'HH24')`;
+  if (field === 'hour') return `to_char(${time} AT TIME ZONE ${TZ}, 'HH24')`;
   if (input === 'stats') return `s.${field}`;
   if (input === 'click') return `k.${field}`;
   // Conversion rows: their own copy where there is one, else the click's.
   return SUMMARY_FIELDS.includes(field) || field === 'subid' ? `v.${field}` : `k.${field}`;
 }
-
-const between = (col) =>
-  `${col} >= ($1::date)::timestamp AT TIME ZONE report_tz() AND ${col} < ($2::date + 1)::timestamp AT TIME ZONE report_tz()`;
 
 /**
  * @param {object} def { from, to, group_by: [], filters: [{field, values}], date_basis: 'click'|'conversion', source: 'auto'|'raw' }
@@ -47,7 +45,7 @@ export function buildReport(def) {
   const filterSql = (input) =>
     filters.map((f, i) => ` AND COALESCE((${column(f.field, input, basis)})::text, '') = ANY($${3 + i}::text[])`).join('');
 
-  const select = (input) => groups.map((g, i) => `(${column(g, input, basis)})::text AS g${i}`);
+  const select = (input) => groups.map((g, i) => `${column(g, input, basis)} AS g${i}`);
   const groupBy = groups.length ? `GROUP BY ${groups.map((_, i) => i + 1).join(', ')}` : '';
   const list = (parts) => parts.join(', ');
   const needsClick = fields.some((f) => !inSummary(f) && f !== 'subid');
@@ -88,7 +86,7 @@ export function buildReport(def) {
 
   const keys = groups.map((_, i) => `x.g${i}`);
   const names = groups.map((g, i) =>
-    NAMED_BY[g] ? `(SELECT name FROM ${NAMED_BY[g]} WHERE id = x.g${i}::int) AS n${i}` : `x.g${i} AS n${i}`,
+    NAMED_BY[g] ? `(SELECT name FROM ${NAMED_BY[g]} WHERE id = x.g${i}) AS n${i}` : `x.g${i}::text AS n${i}`,
   );
   const sums = ALL_COUNTS.map((c) => `COALESCE(sum(x.${c}), 0)::float AS ${c}`);
   const dateKeys = groups.map((g, i) => (g === 'day' || g === 'hour' ? `x.g${i}` : null)).filter(Boolean);
@@ -97,7 +95,8 @@ export function buildReport(def) {
        HAVING ${ALL_COUNTS.map((c) => `sum(x.${c}) <> 0`).join(' OR ')}
        ORDER BY ${[...dateKeys, 'sum(x.clicks) DESC', ...keys].join(', ')}`
     : '';
-  return { sql: `SELECT ${list([...keys, ...names, ...sums])} FROM (${inner}) x ${tail}`, params, groups, source };
+  const textKeys = groups.map((_, i) => `x.g${i}::text AS g${i}`);
+  return { sql: `SELECT ${list([...textKeys, ...names, ...sums])} FROM (${inner}) x ${tail}`, params, groups, source };
 }
 
 const ratio = (a, b) => (b ? Math.round((a / b) * 10_000) / 10_000 : null);
@@ -137,20 +136,29 @@ async function clampToRetention(db, def) {
 
 export const MAX_ROWS = 5000;
 
+// Money has 4 decimals; rounding removes the noise of adding floating-point numbers.
+const sumRows = (rows) =>
+  Object.fromEntries(ALL_COUNTS.map((c) => [c, Math.round(rows.reduce((sum, r) => sum + r[c], 0) * 10_000) / 10_000]));
+
 export async function query(db, definition) {
   const { def, limitedFrom } = await clampToRetention(db, definition);
   const { sql, params, groups, source } = buildReport(def);
   const { rows } = await db.query(`${sql} LIMIT ${MAX_ROWS + 1}`, params);
-  // The totals must read the same input as the rows.
-  const all = buildReport({ ...def, group_by: [], source: source === 'raw' ? 'raw' : def.source });
-  const totals = await db.query(all.sql, all.params);
+  const truncated = rows.length > MAX_ROWS;
+  // The totals are the sum of the rows, so the data is read once. Only a cut-off or ungrouped
+  // report needs its own query, which must read the same input as the rows.
+  let totals = !truncated && groups.length ? sumRows(rows) : null;
+  if (!totals) {
+    const all = buildReport({ ...def, group_by: [], source: source === 'raw' ? 'raw' : def.source });
+    totals = (await db.query(all.sql, all.params)).rows[0];
+  }
   return {
     source,
     limited_from: limitedFrom,
     group_by: groups,
     items: rows.slice(0, MAX_ROWS).map((r) => toItem(groups, r)),
-    truncated: rows.length > MAX_ROWS,
-    totals: toItem([], totals.rows[0]),
+    truncated,
+    totals: toItem([], totals),
   };
 }
 
