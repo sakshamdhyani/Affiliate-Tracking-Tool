@@ -3,7 +3,7 @@
 import express from 'express';
 import { z } from 'zod';
 import { STATUSES, countCapConversion, parseConversionCsv } from '@tracker/core';
-import { applyConversion, ConversionError, clicks, conversions, postbackLog, postbackOut, reports } from '@tracker/db';
+import { applyConversion, ConversionError, clicks, conversions, outbox, postbackLog, postbackOut, reports } from '@tracker/db';
 import { enqueueJobs, jobOptions } from '@tracker/queue';
 import { adminOnly } from '../auth.js';
 import { HttpError, notFound, parse, parseId } from '../lib/http.js';
@@ -122,7 +122,7 @@ export function conversionsRouter({ pool, cfg, queue, kv }) {
       try {
         const input = csvInput(values);
         const r = await applyConversion(pool, input, { via: 'import' });
-        await enqueueJobs(queue, r.jobs);
+        await outbox.remove(pool, await enqueueJobs(queue, r.jobs));
         if (r.capOffer && kv) await countCapConversion(kv, r.capOffer);
         results.push({ line, subid: input.subid, ok: true, outcome: r.outcome });
       } catch (err) {

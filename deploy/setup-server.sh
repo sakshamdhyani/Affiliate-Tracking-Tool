@@ -81,6 +81,7 @@ NODE_ENV=production
 DATABASE_URL=postgres://tracker:${DB_PASS}@127.0.0.1:5432/tracker
 REDIS_URL=redis://127.0.0.1:6379/0
 SESSION_SECRET=$(openssl rand -hex 32)
+APP_KEY=$(openssl rand -hex 32)
 CLICK_PORT=3001
 API_PORT=3002
 PAGES_DIR=${PAGES_DIR}

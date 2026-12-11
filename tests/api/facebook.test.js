@@ -174,7 +174,7 @@ describe('v1.0 Facebook', () => {
     await importNow();
     expect((await totals(campaign.id)).cost_inr).toBe(130);
     // The summaries equal a recount from the raw rows.
-    expect(await stats.differences(env.pool, dayIn(1), dayIn())).toEqual([]);
+    expect(await stats.differences(env.pool, { from: dayIn(1), to: dayIn() })).toEqual([]);
 
     fb.rows = []; // Facebook no longer lists the ad set for the day
     await importNow();
@@ -254,7 +254,7 @@ describe('v1.0 Facebook', () => {
     await visit('manual', { cost: 'abc' }); // not a number: the fixed CPC
     await env.click().get('/manual').set('Host', TRACK_HOST).set('User-Agent', 'Googlebot/2.1').expect(302); // bots cost nothing
     expect((await totals(seeded.campaign.id)).cost_inr).toBe(209.5);
-    expect(await stats.differences(env.pool, dayIn(1), dayIn())).toEqual([]);
+    expect(await stats.differences(env.pool, { from: dayIn(1), to: dayIn() })).toEqual([]);
   });
 
   it('payout mode: cost is the payable payout, as before; changing the mode keeps old data', async () => {
@@ -271,7 +271,7 @@ describe('v1.0 Facebook', () => {
 
     await postback({ subid, status: 'rejected' }); // no longer payable: its cost goes
     expect((await totals(seeded.campaign.id)).cost_inr).toBe(1);
-    expect(await stats.differences(env.pool, dayIn(1), dayIn())).toEqual([]);
+    expect(await stats.differences(env.pool, { from: dayIn(1), to: dayIn() })).toEqual([]);
   });
 
   it('a facebook campaign needs an ad account and a parameter for the ad set ID', async () => {

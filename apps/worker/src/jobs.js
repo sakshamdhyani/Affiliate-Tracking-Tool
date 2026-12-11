@@ -1,6 +1,7 @@
 // Scheduled work of release v0.4: partitions and retention, summary check, domain checks.
 import { inspectDomain, localParts, setCapCounter } from '@tracker/core';
-import { audit, domains, facebook, monitors, offers, stats } from '@tracker/db';
+import { enqueueJobs } from '@tracker/queue';
+import { audit, domains, facebook, monitors, offers, outbox, stats } from '@tracker/db';
 
 export async function maintain(pool, { now = new Date(), log = console } = {}) {
   const changes = await stats.maintainPartitions(pool, { now });
@@ -27,4 +28,12 @@ export async function checkDomains(pool, opts = {}) {
   for (const domain of await domains.list(pool)) {
     await domains.setStatus(pool, domain.id, await inspectDomain(domain.host, opts));
   }
+}
+
+/** Queues the postbacks and events whose request could not (Redis was away). */
+export async function sendOutbox(pool, queue, { seconds = 30, log = console } = {}) {
+  const jobs = await outbox.waiting(pool, { seconds });
+  const queued = await enqueueJobs(queue, jobs, log);
+  await outbox.remove(pool, queued);
+  return queued.length;
 }

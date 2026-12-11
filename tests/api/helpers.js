@@ -79,7 +79,7 @@ export async function createTestEnv({ loginMaxAttempts = 100 } = {}) {
         `TRUNCATE clicks, conversions, conversion_history, postback_in_log, postback_out_log, campaign_postbacks,
                  payout_rules, flows, flow_targets, campaigns, sources, offers, landings, bot_ips, bot_user_agents,
                  domains, users, stats_hourly, saved_reports, currency_rates, audit_log, alert_sent, monitors, monitor_results,
-           fb_accounts, fb_costs, cost_allocations, fb_unattributed, fb_sync_log, capi_log, backups
+           fb_accounts, fb_costs, cost_allocations, fb_unattributed, fb_sync_log, capi_log, backups, postback_outbox
          RESTART IDENTITY CASCADE`,
       );
       await pool.query("UPDATE settings SET value = 'v26.0' WHERE key = 'fb_api_version'");

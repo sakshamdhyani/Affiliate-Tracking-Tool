@@ -1,11 +1,11 @@
 // Report builder (release plan v0.4). A report reads the hourly summaries when they hold every
 // grouping and filter field; otherwise raw clicks joined to conversions (kept for 2 months).
 // Money is in INR. Conversions count in their click's hour, or on their own date with basis "conversion".
-import { ALL_COUNTS, CONVERSION_COUNTS, CONVERSION_COST, CONVERSION_SUMS, IN_RANGE as between, TZ, oldestRawDay } from './stats.js';
+import { ALL_COUNTS, CONVERSION_COUNTS, CONVERSION_COST, CONVERSION_SUMS, IN_RANGE, TZ, oldestRawDay, timeZoneLiteral } from './stats.js';
 import { trafficFilter } from '../scope.js';
 
 // A date, not to_char(): much cheaper over millions of rows, and its text form is still YYYY-MM-DD.
-const LOCAL_DAY = (col) => `(${col} AT TIME ZONE ${TZ})::date`;
+const LOCAL_DAY = (col, tz) => `(${col} AT TIME ZONE ${tz})::date`;
 const SUB_IDS = Array.from({ length: 30 }, (_, i) => `sub_id_${i + 1}`);
 
 // Fields held by the summaries; conversions keep their own copy of each.
@@ -21,10 +21,10 @@ export const REPORT_FIELDS = ['day', 'hour', ...SUMMARY_FIELDS, ...RAW_FIELDS];
 const inSummary = (f) => f === 'day' || f === 'hour' || SUMMARY_FIELDS.includes(f);
 
 /** SQL of a field on one of the three inputs: 'stats', 'click' or 'conversion'. */
-export function column(field, input, basis) {
+export function column(field, input, basis, tz = TZ) {
   const time = { stats: 's.bucket', click: 'k.created_at', conversion: basis === 'conversion' ? 'v.created_at' : 'v.click_bucket' }[input];
-  if (field === 'day') return LOCAL_DAY(time);
-  if (field === 'hour') return `to_char(${time} AT TIME ZONE ${TZ}, 'HH24')`;
+  if (field === 'day') return LOCAL_DAY(time, tz);
+  if (field === 'hour') return `to_char(${time} AT TIME ZONE ${tz}, 'HH24')`;
   if (input === 'stats') return `s.${field}`;
   if (input === 'click') return `k.${field}`;
   // Conversion rows: their own copy where there is one, else the click's.
@@ -36,7 +36,8 @@ export function column(field, input, basis) {
  * @returns {{sql:string, params:any[], groups:string[], source:'summary'|'raw'|'conversions'}}
  *   one row per group: g0, g1, g2 (the key), n0, n1, n2 (its name) and every counter.
  */
-export function buildReport(scope, def) {
+export function buildReport(scope, def, tz = TZ) {
+  const between = (col) => IN_RANGE(col, tz);
   const { from, to, group_by: groups = [], filters = [], date_basis: basis = 'click' } = def;
   const fields = [...groups, ...filters.map((f) => f.field)];
   // Field names go into the SQL text, so only the known ones may pass.
@@ -46,9 +47,9 @@ export function buildReport(scope, def) {
   const narrow = trafficFilter(scope, params);
   const scopeSql = (alias) => (narrow(alias) ? ` AND ${narrow(alias)}` : '');
   const filterSql = (input) =>
-    filters.map((f, i) => ` AND COALESCE((${column(f.field, input, basis)})::text, '') = ANY($${3 + i}::text[])`).join('');
+    filters.map((f, i) => ` AND COALESCE((${column(f.field, input, basis, tz)})::text, '') = ANY($${3 + i}::text[])`).join('');
 
-  const select = (input) => groups.map((g, i) => `${column(g, input, basis)} AS g${i}`);
+  const select = (input) => groups.map((g, i) => `${column(g, input, basis, tz)} AS g${i}`);
   const groupBy = groups.length ? `GROUP BY ${groups.map((_, i) => i + 1).join(', ')}` : '';
   const list = (parts) => parts.join(', ');
   const needsClick = fields.some((f) => !inSummary(f) && f !== 'subid');
@@ -87,19 +88,24 @@ export function buildReport(scope, def) {
       UNION ALL ${conversionInput}`;
   }
 
-  const keys = groups.map((_, i) => `x.g${i}`);
-  const names = groups.map((g, i) =>
-    NAMED_BY[g] ? `(SELECT name FROM ${NAMED_BY[g]} WHERE id = x.g${i}) AS n${i}` : `x.g${i}::text AS n${i}`,
-  );
   const sums = ALL_COUNTS.map((c) => `COALESCE(sum(x.${c}), 0)::float AS ${c}`);
-  const dateKeys = groups.map((g, i) => (g === 'day' || g === 'hour' ? `x.g${i}` : null)).filter(Boolean);
-  const tail = groups.length
-    ? `GROUP BY ${keys.join(', ')}
-       HAVING ${ALL_COUNTS.map((c) => `sum(x.${c}) <> 0`).join(' OR ')}
-       ORDER BY ${[...dateKeys, 'sum(x.clicks) DESC', ...keys].join(', ')}`
-    : '';
-  const textKeys = groups.map((_, i) => `x.g${i}::text AS g${i}`);
-  return { sql: `SELECT ${list([...textKeys, ...names, ...sums])} FROM (${inner}) x ${tail}`, params, groups, source };
+  if (!groups.length) return { sql: `SELECT ${list(sums)} FROM (${inner}) x`, params, groups, source };
+
+  // Grouped first, names looked up after: a lookup inside the grouping would keep the database
+  // from sharing the work between processor cores.
+  const keys = groups.map((_, i) => `x.g${i}`);
+  const grouped = `
+    SELECT ${list([...keys, ...sums])} FROM (${inner}) x
+     GROUP BY ${list(keys)}
+    HAVING ${ALL_COUNTS.map((c) => `sum(x.${c}) <> 0`).join(' OR ')}`;
+  const textKeys = groups.map((_, i) => `y.g${i}::text AS g${i}`);
+  const names = groups.map((g, i) =>
+    NAMED_BY[g] ? `(SELECT name FROM ${NAMED_BY[g]} WHERE id = y.g${i}) AS n${i}` : `y.g${i}::text AS n${i}`,
+  );
+  const dateKeys = groups.map((g, i) => (g === 'day' || g === 'hour' ? `y.g${i}` : null)).filter(Boolean);
+  const order = [...dateKeys, 'y.clicks DESC', ...groups.map((_, i) => `y.g${i}`)];
+  const sql = `SELECT ${list([...textKeys, ...names, ...ALL_COUNTS.map((c) => `y.${c}`)])} FROM (${grouped}) y ORDER BY ${list(order)}`;
+  return { sql, params, groups, source };
 }
 
 const ratio = (a, b) => (b ? Math.round((a / b) * 10_000) / 10_000 : null);
@@ -148,14 +154,15 @@ const sumRows = (rows) =>
 
 export async function query(db, scope, definition) {
   const { def, limitedFrom } = await clampToRetention(db, scope, definition);
-  const { sql, params, groups, source } = buildReport(scope, def);
+  const tz = await timeZoneLiteral(db);
+  const { sql, params, groups, source } = buildReport(scope, def, tz);
   const { rows } = await db.query(`${sql} LIMIT ${MAX_ROWS + 1}`, params);
   const truncated = rows.length > MAX_ROWS;
   // The totals are the sum of the rows, so the data is read once. Only a cut-off or ungrouped
   // report needs its own query, which must read the same input as the rows.
   let totals = !truncated && groups.length ? sumRows(rows) : null;
   if (!totals) {
-    const all = buildReport(scope, { ...def, group_by: [], source: source === 'raw' ? 'raw' : def.source });
+    const all = buildReport(scope, { ...def, group_by: [], source: source === 'raw' ? 'raw' : def.source }, tz);
     totals = (await db.query(all.sql, all.params)).rows[0];
   }
   return {
@@ -174,7 +181,7 @@ export async function query(db, scope, definition) {
  */
 export async function stream(pool, scope, definition, write, { batch = 2000 } = {}) {
   const { def } = await clampToRetention(pool, scope, definition);
-  const { sql, params, groups } = buildReport(scope, def);
+  const { sql, params, groups } = buildReport(scope, def, await timeZoneLiteral(pool));
   const client = await pool.connect();
   try {
     await client.query('BEGIN');

@@ -6,7 +6,7 @@
 // 4. applyConversion(): find the click, create or move the conversion, history, outgoing jobs
 //    — one database transaction (packages/db/src/conversionService.js).
 // 5. Queue the outgoing postbacks, answer OK. Every request, good or bad, goes into postback_in_log.
-import { applyConversion, ConversionError, postbackLog, settings } from '@tracker/db';
+import { applyConversion, ConversionError, outbox, postbackLog, settings } from '@tracker/db';
 import { enqueueJobs } from '@tracker/queue';
 import { countCapConversion, hashEmail, hashPhone } from '@tracker/core';
 import { firstString, normaliseIp, safeEqual } from './util.js';
@@ -61,7 +61,8 @@ export function createPostbackHandler(pool, { queue = null, kv = null, findClick
       const result = await applyConversion(pool, parseInput(req), { findClick });
       if (result.capOffer && kv) await countCapConversion(kv, result.capOffer);
       logEntry.outcome = result.outcome;
-      await enqueueJobs(queue, result.jobs);
+      // The conversion is saved: from here a failure must not turn the answer into an error.
+      await outbox.remove(pool, await enqueueJobs(queue, result.jobs)).catch((err) => console.error(`[postback] ${req.id} outbox`, err));
     } catch (err) {
       logEntry.outcome = 'error';
       if (err instanceof ConversionError) {

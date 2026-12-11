@@ -3,10 +3,10 @@ import { loadConfig } from '@tracker/config';
 import { outboundFetch, sendOnce } from '@tracker/core';
 import { createAlerter, createPool, importAll, settings } from '@tracker/db';
 import {
-  OUT_QUEUE, QUEUE_ALERT_LENGTH, backoffStrategy, createRedis, createRedisBus, createRedisClickCache, createRedisKv,
+  OUT_QUEUE, QUEUE_ALERT_LENGTH, backoffStrategy, createOutQueue, createRedis, createRedisBus, createRedisClickCache, createRedisKv,
   createRedisList, drainClicks,
 } from '@tracker/queue';
-import { checkDomains, checkSummaries, maintain, rebuildCapCounters } from './jobs.js';
+import { checkDomains, checkSummaries, maintain, rebuildCapCounters, sendOutbox } from './jobs.js';
 import { every, oncePerDay } from './schedule.js';
 import { processOutJob } from './process.js';
 import { alertDomainErrors, runHealthAlerts, runMonitors } from './monitoring.js';
@@ -50,6 +50,8 @@ await rebuildCapCounters(pool, kv).catch((err) => console.error('[worker] cap co
 const storage = createStorage(cfg);
 if (!storage) console.warn('[worker] backups are not set up (BACKUP_S3_* in .env)');
 
+const outQueue = createOutQueue(cfg.REDIS_URL);
+
 let alerted = false;
 const stop = [
   // The click writer: up to 500 rows per insert, at least once a second.
@@ -59,6 +61,7 @@ const stop = [
     alerted = waiting > QUEUE_ALERT_LENGTH;
     await drainClicks({ pool, queue: clickQueue });
   }),
+  every(15_000, 'outbox', () => sendOutbox(pool, outQueue)),
   every(10_000, 'heartbeat', () => kv.set('worker:heartbeat', new Date().toISOString(), 86_400)),
   every(3_600_000, 'maintenance', oncePerDay(async () => {
     await maintain(pool);
@@ -79,6 +82,7 @@ async function shutdown(signal) {
   console.log(`[worker] ${signal}: closing`);
   await Promise.allSettled(stop.map((s) => s()));
   await worker.close().catch(() => {});
+  await outQueue.close().catch(() => {});
   await connection.quit().catch(() => {});
   await redis.quit().catch(() => {});
   await pool.end().catch(() => {});

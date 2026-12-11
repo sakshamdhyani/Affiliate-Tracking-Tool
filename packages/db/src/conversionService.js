@@ -1,6 +1,7 @@
 // The one place a conversion is created or changed (release plan v0.2, "Incoming postback").
 // Used by the click server's postback endpoint and by the API's CSV import, so both
 // follow exactly the same rules.
+import * as outbox from './queries/outbox.js';
 import {
   buildPlaceholderContext, checkTransition, clickFields, fillPlaceholders,
   isKnownStatus, isPayable, pickPayoutRule,
@@ -147,7 +148,8 @@ export async function buildOutgoingJobs(db, { click, conversion, status, hashes 
  * @param {{via?: 'postback'|'import'|'manual', now?: Date, findClick?: (subid:string)=>Promise<object|null>}} [opts]
  *   `findClick` reads the click cache, so a postback for a click that is still queued works.
  * @returns {Promise<{outcome:'created'|'updated'|'duplicate', conversionId:number|null, jobs:object[], capOffer?:object}>}
- *   `jobs` are to be queued by the caller after this returns (the transaction has committed), and
+ *   `jobs` are to be queued by the caller after this returns (the transaction has committed) and then
+ *   removed from the outbox; what is left there the worker queues later. And
  *   `capOffer` (set for a new conversion of a capped offer) is to be counted with countCapConversion().
  */
 export async function applyConversion(pool, input, { via = 'postback', now = new Date(), findClick = null } = {}) {
@@ -233,6 +235,7 @@ export async function applyConversion(pool, input, { via = 'postback', now = new
     }
 
     const jobs = await buildOutgoingJobs(tx, { click, conversion: conv, status: input.status, hashes: { ph: input.ph, em: input.em } });
+    await outbox.add(tx, jobs); // in the same transaction: see queries/outbox.js
     return { outcome: created ? 'created' : 'updated', conversionId: Number(conv.id), jobs, capOffer };
   });
 }

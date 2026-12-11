@@ -3,7 +3,7 @@
 import { pageArgs, pageResult, dateRangeSql } from '../helpers.js';
 import { requireScope } from '../scope.js';
 import { buildReport, column, MAX_ROWS } from './reportBuilder.js';
-import { IN_RANGE, oldestRawDay } from './stats.js';
+import { IN_RANGE, oldestRawDay, timeZoneLiteral } from './stats.js';
 
 export const PORTAL_FIELDS = Object.freeze([
   'day', 'campaign_id', 'offer_id', 'country', 'device_type',
@@ -18,20 +18,20 @@ function affiliate(scope) {
 }
 
 /** Payable payout per group and currency, from the conversions of the same clicks. */
-async function payouts(db, scope, def) {
+async function payouts(db, scope, def, tz) {
   const { from, to, group_by: groups = [], filters = [] } = def;
   const fields = [...groups, ...filters.map((f) => f.field)];
   const params = [from, to, ...filters.map((f) => f.values.map(String)), scope.sourceId];
-  const keys = groups.map((g, i) => `(${column(g, 'conversion', 'click')})::text AS g${i}`);
+  const keys = groups.map((g, i) => `(${column(g, 'conversion', 'click', tz)})::text AS g${i}`);
   const where = filters
-    .map((f, i) => ` AND COALESCE((${column(f.field, 'conversion', 'click')})::text, '') = ANY($${3 + i}::text[])`)
+    .map((f, i) => ` AND COALESCE((${column(f.field, 'conversion', 'click', tz)})::text, '') = ANY($${3 + i}::text[])`)
     .join('');
   const needsClick = fields.some((f) => !IN_SUMMARY.has(f));
   const { rows } = await db.query(
     `SELECT ${[...keys, 'COALESCE(v.payout_currency, \'INR\') AS currency', 'sum(v.payout)::float AS payout'].join(', ')}
        FROM conversions v
        ${needsClick ? 'LEFT JOIN LATERAL (SELECT * FROM clicks c WHERE c.subid = v.subid ORDER BY c.created_at DESC LIMIT 1) k ON true' : ''}
-      WHERE ${IN_RANGE('v.click_bucket')} AND v.source_id = $${params.length} AND v.payable AND v.payout IS NOT NULL${where}
+      WHERE ${IN_RANGE('v.click_bucket', tz)} AND v.source_id = $${params.length} AND v.payable AND v.payout IS NOT NULL${where}
       GROUP BY ${[...groups.map((_, i) => i + 1), groups.length + 1].join(', ')}`,
     params,
   );
@@ -71,11 +71,12 @@ export async function report(db, scope, definition) {
       limitedFrom = oldest;
     }
   }
-  const { sql, params, groups } = buildReport(scope, def);
+  const tz = await timeZoneLiteral(db);
+  const { sql, params, groups } = buildReport(scope, def, tz);
   const { rows } = await db.query(`${sql} LIMIT ${MAX_ROWS}`, params);
   const money = new Map();
   const totalMoney = {};
-  for (const r of await payouts(db, scope, def)) {
+  for (const r of await payouts(db, scope, def, tz)) {
     const key = JSON.stringify(groups.map((_, i) => r[`g${i}`]));
     const m = money.get(key) ?? {};
     m[r.currency] = round((m[r.currency] ?? 0) + r.payout);

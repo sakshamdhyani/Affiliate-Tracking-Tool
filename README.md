@@ -160,6 +160,10 @@ running server and checks the database and logs (use it after every deploy). `np
 > **Login limit:** the release plan says 10 tries per 15 minutes, test T-0113 expects a block after 6 wrong tries. The
 > limit is configurable (`LOGIN_MAX_ATTEMPTS`, default 10); the test sets it to 6.
 
+## When something goes wrong
+
+[`docs/runbook.md`](docs/runbook.md) has one page per problem: click queue, worker, database, disk, SSL, missing postbacks, Facebook import, restore, leaked postback key.
+
 ## Deploy (Ubuntu 24.04 VPS)
 
 1. Point two A records at the server: the tracking domain (e.g. `track.example.com`) and a **separate** admin domain

@@ -1,6 +1,6 @@
 # Project status
 
-_Last updated: 2026-12-11 — v1.0 built; tested with a stand-in for Facebook, not run by hand (see the v1.0 section first)._
+_Last updated: 2026-12-11 — v1.1 partly done (what needs no real traffic); v1.0 not verified against Facebook; nothing run by hand._
 
 ## Source documents
 
@@ -14,7 +14,40 @@ https://claude.ai/artifact/VrGatXc6tfzCN4j75eWSMc. If they change, update the co
 
 Working rule: **follow the release plan exactly, one release at a time. Do not add features from later releases.**
 
-## Where we are: v1.0 "Facebook" (code complete; Facebook not verified, not run by hand, not deployed)
+## Where we are: v1.1 "Polish" — partly done, **not complete**
+
+The owner chose (2026-12-11) to do now what needs no real traffic, and to test everything on the Mac at the end.
+
+| Done | State |
+| --- | --- |
+| Lost postbacks | Outgoing postbacks and Facebook events are written to `postback_outbox` with the conversion (migration `0007_polish`); the worker queues what a request could not. The queue is given 2 s, so a postback is answered with Redis away |
+| Report speed | Time zone functions marked parallel-safe, the date range visible to the query planner, names looked up after grouping |
+| Runbook | [`docs/runbook.md`](runbook.md). Followed: *restoring from backup* (local database) and *rotating a leaked postback key* (test). The server commands in the others are untried |
+| Server script | `setup-server.sh` now creates `APP_KEY` (untested like the rest of it) |
+
+Report times on 3,000,000 generated clicks over 30 days (Windows PC, default Postgres settings):
+
+| Report | Before | Now |
+| --- | --- | --- |
+| Campaign + affiliate | 1.9 s | 0.7 s |
+| Day + campaign + country | 6.3 s | 1.2 s |
+| Affiliate + country + device | 2.2 s | 0.7 s |
+| Browser (raw clicks) | 2.7–3.5 s | 1.2 s |
+| Day + campaign + sub_id_1 | — | **3.1 s** |
+| Day + campaign + browser (raw clicks) | — | **3.9 s** |
+
+So "slowest report under 2 s" is **not met** for the heaviest three-way groupings. Measure on real data first; the plan's
+next steps are server memory settings and a daily roll-up table.
+
+**Waiting for real use:** bug and request triage, tuning from real query statistics, the 14-day comparison with Keitaro,
+Keitaro history export, switch-off checklist.
+
+**Small request noted for triage:** the Conversions screen cannot search by the affiliate's click ID.
+
+Also fixed: three v1.0 tests that compared summaries with raw data called the function wrongly and could not fail. Called
+correctly, they pass.
+
+## Earlier: v1.0 "Facebook" (code complete; Facebook not verified, not run by hand, not deployed)
 
 The owner has no Facebook ad account connected yet and chose (2026-12-11) to build all of v1.0 anyway and connect it
 later. Everything that talks to Facebook is tested only against a stand-in that answers as Meta documents it.
@@ -242,7 +275,7 @@ On the Windows PC, Windows Application Control blocks the native file `@rolldown
 5. When there is a Facebook ad account: system-user token, connect it, compare a day's spend with Ads Manager, send a CAPI test event.
 6. Check that the CRM resends a postback that got an error.
 7. Get GeoLite2 files (owner's MaxMind account) and try real country/ISP routing.
-8. Then **v1.1 — Polish**.
+8. Run the side-by-side with Keitaro, collect problems, then finish **v1.1**.
 
 ## Handy commands
 

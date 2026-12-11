@@ -33,20 +33,36 @@ export const jobOptions = {
 /** Backoff strategy for the worker: 1 min, 5 min, 30 min, 2 h, 6 h. */
 export const backoffStrategy = (attemptsMade) => retryDelay(attemptsMade);
 
+/** With Redis away a command waits for it to come back: the caller must not. */
+function within(ms, promise) {
+  let timer;
+  const late = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`no answer from Redis in ${ms} ms`)), ms);
+  });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+}
+
 /**
  * Adds jobs ({jobId, data}) to the queue. The conversion is already committed, so a queue
- * failure is logged, not thrown: the postback still answers OK and the attempt can be resent.
- * `queue` may be null (tests, or no Redis).
+ * failure is logged, not thrown: the postback still answers OK, the job stays in the outbox and
+ * the worker queues it later. `queue` may be null (tests, or no Redis).
+ *
+ * @returns {Promise<string[]>} the ids that are in the queue now
  */
-export async function enqueueJobs(queue, jobs, log = console) {
-  if (!queue || !jobs?.length) return;
+export async function enqueueJobs(queue, jobs, log = console, { timeoutMs = 2000 } = {}) {
+  const queued = [];
+  if (!queue || !jobs?.length) return queued;
   for (const job of jobs) {
     try {
-      await queue.add('postback-out', job.data, { ...jobOptions, jobId: job.jobId });
+      // A job id is queued only once, so trying again later is safe.
+      await within(timeoutMs, queue.add('postback-out', job.data, { ...jobOptions, jobId: job.jobId }));
+      queued.push(job.jobId);
     } catch (err) {
-      log.error(`[queue] could not queue ${job.jobId}: ${err.message}`);
+      log.error(`[queue] could not queue ${job.jobId} (will try again): ${err.message}`);
+      break; // the rest would wait just as long
     }
   }
+  return queued;
 }
 
 /** Key-value store on Redis with the same interface as core's createMemoryKv (uniqueness, sticky, click limits). */

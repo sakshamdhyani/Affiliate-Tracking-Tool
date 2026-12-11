@@ -135,8 +135,16 @@ export const CONVERSION_SUMS = `
   COALESCE(sum(v.payout_inr) FILTER (WHERE v.payable), 0) AS payout_inr`;
 
 // $1, $2 = first and last day (YYYY-MM-DD) in the reporting time zone.
-export const IN_RANGE = (col) => `${col} >= ($1::date)::timestamp AT TIME ZONE ${TZ}
-  AND ${col} < ($2::date + 1)::timestamp AT TIME ZONE ${TZ}`;
+export const IN_RANGE = (col, tz = TZ) => `${col} >= ($1::date)::timestamp AT TIME ZONE ${tz}
+  AND ${col} < ($2::date + 1)::timestamp AT TIME ZONE ${tz}`;
+
+/**
+ * The reporting time zone as a quoted SQL text. A report puts it straight into its query: only
+ * then can the database tell how many rows the date range holds, and plan for them.
+ */
+export async function timeZoneLiteral(db) {
+  return (await db.query('SELECT quote_literal(report_tz()) AS tz')).rows[0].tz;
+}
 
 /** The summaries as they should be for the range, computed from raw clicks and conversions. */
 const RAW_SQL = `
