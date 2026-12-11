@@ -1,22 +1,14 @@
-// Incoming postback — GET|POST /:key/postback  (release plan v0.1)
+// Incoming postback — GET|POST /:key/postback  (release plan v0.1 + v0.2)
 //
 // 1. Check the key.               wrong → "Incorrect postback key"
-// 2. Read subid, status, payout, currency, tid from query or body.
+// 2. Read subid, status, payout (= our revenue), currency, tid from query or body.
 // 3. Missing subid/status or unknown status → logged with the reason.
-// 4. Find the click by subid.     none → "Click not found"
-// 5. Insert or update the conversion for (subid, tid) in one transaction:
-//    a lead can become a sale; a sale never goes back to a lead.
-// 6. Answer OK. Every request, good or bad, goes into postback_in_log.
-import { isKnownStatus, checkTransition } from '@tracker/core';
-import { clicks, conversions, settings, postbackLog, withTransaction } from '@tracker/db';
+// 4. applyConversion(): find the click, create or move the conversion, history, outgoing jobs
+//    — one database transaction (packages/db/src/conversionService.js).
+// 5. Queue the outgoing postbacks, answer OK. Every request, good or bad, goes into postback_in_log.
+import { applyConversion, ConversionError, postbackLog, settings } from '@tracker/db';
+import { enqueueJobs } from '@tracker/queue';
 import { firstString, normaliseIp, safeEqual } from './util.js';
-
-class PostbackError extends Error {
-  constructor(httpStatus, reason) {
-    super(reason);
-    this.httpStatus = httpStatus;
-  }
-}
 
 function readParam(req, name) {
   const fromQuery = firstString(req.query?.[name]);
@@ -27,55 +19,23 @@ function readParam(req, name) {
 function parseInput(req) {
   const subid = readParam(req, 'subid');
   const status = readParam(req, 'status').toLowerCase();
-  const payoutRaw = readParam(req, 'payout');
+  const revenueRaw = readParam(req, 'payout');
   const currencyRaw = readParam(req, 'currency');
   const tid = readParam(req, 'tid').slice(0, 255);
 
-  if (!subid) throw new PostbackError(400, 'subid missing');
-  if (!status) throw new PostbackError(400, 'status missing');
-  if (!isKnownStatus(status)) throw new PostbackError(400, `unknown status "${status}"`);
+  if (!subid) throw new ConversionError(400, 'subid missing');
+  if (!status) throw new ConversionError(400, 'status missing');
 
-  let payout = null;
-  if (payoutRaw !== '') {
-    payout = Number(payoutRaw.replace(',', '.'));
-    if (!Number.isFinite(payout) || payout < 0) throw new PostbackError(400, 'payout is not a valid number');
+  let revenue = null;
+  if (revenueRaw !== '') {
+    revenue = Number(revenueRaw.replace(',', '.'));
+    if (!Number.isFinite(revenue) || revenue < 0) throw new ConversionError(400, 'payout is not a valid number');
   }
   const currency = currencyRaw ? currencyRaw.toUpperCase().slice(0, 10) : null;
-  return { subid: subid.slice(0, 64), status, payout, currency, tid };
+  return { subid: subid.slice(0, 64), status, revenue, currency, tid };
 }
 
-/**
- * @returns {Promise<'created'|'updated'|'duplicate'>}
- */
-async function applyConversion(pool, input, click) {
-  return withTransaction(pool, async (tx) => {
-    let conv = await conversions.getForUpdate(tx, input.subid, input.tid);
-    if (!conv) {
-      const inserted = await conversions.insertIfAbsent(tx, {
-        ...input,
-        campaignId: click.campaign_id,
-        offerId: click.offer_id,
-      });
-      if (inserted) return 'created';
-      // Another request created it between our SELECT and INSERT: lock and continue.
-      conv = await conversions.getForUpdate(tx, input.subid, input.tid);
-    }
-
-    const change = checkTransition(conv.status, input.status);
-    if (change === 'refused') {
-      throw new PostbackError(409, `status change not allowed (${conv.status} → ${input.status})`);
-    }
-    if (change === 'same') {
-      const payoutChanged = input.payout !== null && Number(conv.payout) !== input.payout;
-      const currencyChanged = input.currency !== null && conv.currency !== input.currency;
-      if (!payoutChanged && !currencyChanged) return 'duplicate';
-    }
-    await conversions.update(tx, conv.id, input);
-    return 'updated';
-  });
-}
-
-export function createPostbackHandler(pool) {
+export function createPostbackHandler(pool, { queue = null } = {}) {
   return async function postbackHandler(req, res) {
     const logEntry = {
       method: req.method,
@@ -89,15 +49,14 @@ export function createPostbackHandler(pool) {
     try {
       const key = await settings.get(pool, 'postback_key');
       if (!key || !safeEqual(req.params.key, key)) {
-        throw new PostbackError(403, 'incorrect postback key');
+        throw new ConversionError(403, 'incorrect postback key');
       }
-      const input = parseInput(req);
-      const click = await clicks.findBySubid(pool, input.subid);
-      if (!click) throw new PostbackError(404, 'click not found');
-      logEntry.outcome = await applyConversion(pool, input, click);
+      const result = await applyConversion(pool, parseInput(req));
+      logEntry.outcome = result.outcome;
+      await enqueueJobs(queue, result.jobs);
     } catch (err) {
       logEntry.outcome = 'error';
-      if (err instanceof PostbackError) {
+      if (err instanceof ConversionError) {
         httpStatus = err.httpStatus;
         logEntry.error = err.message;
         text = err.message === 'incorrect postback key' ? 'Incorrect postback key' : capitalise(err.message);

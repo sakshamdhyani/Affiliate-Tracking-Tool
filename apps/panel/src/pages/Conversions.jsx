@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import { api, qs } from '../api.js';
+import { STATUSES } from '../fields.js';
 import { formatTime } from '../format.js';
 import Filters from '../components/Filters.jsx';
 import { DataTable, ErrorBox, PageHeader, Pagination, StatusBadge, inputClass } from '../components/ui.jsx';
@@ -14,15 +16,15 @@ export default function Conversions() {
     refetchInterval: 15_000,
   });
 
+  const money = (v, cur) => (v === null ? '—' : `${v} ${cur ?? ''}`.trim());
   const columns = [
     { key: 'created_at', label: 'Time', render: (c) => formatTime(c.created_at) },
-    { key: 'subid', label: 'Subid', render: (c) => <code>{c.subid}</code> },
+    { key: 'subid', label: 'Subid', render: (c) => <Link className="underline" to={`/conversions/${c.id}`}><code>{c.subid}</code></Link> },
     { key: 'status', label: 'Status', render: (c) => <StatusBadge status={c.status} /> },
-    {
-      key: 'payout',
-      label: 'Payout',
-      render: (c) => (c.payout === null ? '—' : `${Number(c.payout)} ${c.currency ?? ''}`.trim()),
-    },
+    { key: 'revenue', label: 'Revenue', render: (c) => money(c.revenue, c.revenue_currency) },
+    { key: 'payout', label: 'Payout', render: (c) => (c.payout === null ? '—' : `${money(c.payout, c.payout_currency)}${c.payable ? '' : ' (not payable)'}`) },
+    { key: 'source_name', label: 'Affiliate', render: (c) => c.source_name ?? '—' },
+    { key: 'external_id', label: 'Click ID', render: (c) => c.external_id ?? '—' },
     { key: 'tid', label: 'Tid', render: (c) => c.tid || '—' },
     { key: 'campaign_name', label: 'Campaign', render: (c) => c.campaign_name ?? `#${c.campaign_id}` },
     { key: 'updated_at', label: 'Updated', render: (c) => formatTime(c.updated_at) },
@@ -48,8 +50,9 @@ export default function Conversions() {
           }}
         >
           <option value="">All statuses</option>
-          <option value="lead">Lead</option>
-          <option value="sale">Sale</option>
+          {STATUSES.map((st) => (
+            <option key={st} value={st}>{st}</option>
+          ))}
         </select>
       </Filters>
       <ErrorBox error={q.error} />

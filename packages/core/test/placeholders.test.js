@@ -69,3 +69,33 @@ describe('fillPlaceholders', () => {
     expect(fillPlaceholders(null, ctx)).toBe('');
   });
 });
+
+describe('v0.2 placeholders', () => {
+  const now = new Date('2026-03-04T05:06:07Z');
+  const c = buildPlaceholderContext({
+    subid: 's1', external_id: 'TEST 1', status: 'sale', payout: 0, now,
+    conversion_time: new Date('2026-03-04T05:00:00Z'),
+    params: { placement: 'reels' },
+  });
+
+  it('{date:format}, with a default format', () => {
+    expect(fillPlaceholders('{date:Y-m-d}', c)).toBe('2026-03-04');
+    expect(fillPlaceholders('{date:Y-m-d H:i:s}', c)).toBe('2026-03-04%2005%3A06%3A07');
+    expect(fillPlaceholders('{_date:H:i}', c)).toBe('05:06');
+    expect(fillPlaceholders('{date:}', c)).toBe('2026-03-04');
+  });
+
+  it('{conversion_time:U} is unix seconds of the conversion', () => {
+    expect(fillPlaceholders('{conversion_time:U}', c)).toBe(String(Date.UTC(2026, 2, 4, 5, 0, 0) / 1000));
+  });
+
+  it('{status:…} maps statuses, leaves unmapped ones as they are', () => {
+    expect(fillPlaceholders('{status:lead=1 sale=2 rejected=3 trash=4}', c)).toBe('2');
+    expect(fillPlaceholders('{status:lead=1}', c)).toBe('sale');
+  });
+
+  it('keeps zero values and extra params; inline CSS/JS like a{color:red} is untouched', () => {
+    expect(fillPlaceholders('{payout}|{placement}|{external_id}|{_external_id}', c)).toBe('0|reels|TEST%201|TEST 1');
+    expect(fillPlaceholders('a{color:red}b', c)).toBe('a{color:red}b');
+  });
+});

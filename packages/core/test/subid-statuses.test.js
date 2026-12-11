@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { createSubid, isValidSubid, createSecretKey } from '../src/subid.js';
-import { checkTransition, isKnownStatus } from '../src/statuses.js';
+import { DEFAULT_TYPES, checkTransition, isKnownStatus } from '../src/statuses.js';
 
 describe('subid', () => {
   it('is 12 lowercase letters or digits', () => {
@@ -27,23 +27,30 @@ describe('subid', () => {
   });
 });
 
-describe('status transitions (v0.1)', () => {
-  it('knows lead and sale only', () => {
-    expect(isKnownStatus('lead')).toBe(true);
-    expect(isKnownStatus('sale')).toBe(true);
-    expect(isKnownStatus('rejected')).toBe(false);
+describe('status transitions (v0.2)', () => {
+  const types = DEFAULT_TYPES;
+
+  it('knows the four statuses', () => {
+    for (const s of ['lead', 'sale', 'rejected', 'trash']) expect(isKnownStatus(types, s)).toBe(true);
+    expect(isKnownStatus(types, 'bogus')).toBe(false);
   });
 
-  it('allows lead → sale', () => {
-    expect(checkTransition('lead', 'sale')).toBe('allowed');
+  it('allows lead → sale / rejected / trash, sale → rejected and rejected → sale', () => {
+    for (const to of ['sale', 'rejected', 'trash']) expect(checkTransition(types, 'lead', to)).toBe('allowed');
+    expect(checkTransition(types, 'sale', 'rejected')).toBe('allowed');
+    expect(checkTransition(types, 'rejected', 'sale')).toBe('allowed');
   });
 
-  it('refuses sale → lead', () => {
-    expect(checkTransition('sale', 'lead')).toBe('refused');
+  it('refuses sale → lead and anything out of trash', () => {
+    expect(checkTransition(types, 'sale', 'lead')).toBe('refused');
+    for (const to of ['lead', 'sale', 'rejected']) expect(checkTransition(types, 'trash', to)).toBe('refused');
   });
 
-  it('reports a repeat of the same status', () => {
-    expect(checkTransition('lead', 'lead')).toBe('same');
-    expect(checkTransition('sale', 'sale')).toBe('same');
+  it('reports the same status as "same"', () => {
+    expect(checkTransition(types, 'lead', 'lead')).toBe('same');
+  });
+
+  it('follows an edited table', () => {
+    expect(checkTransition({ lead: { next_statuses: [] } }, 'lead', 'sale')).toBe('refused');
   });
 });

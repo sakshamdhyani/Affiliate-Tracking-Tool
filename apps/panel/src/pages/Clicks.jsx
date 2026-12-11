@@ -20,7 +20,22 @@ export default function Clicks() {
     { key: 'campaign_name', label: 'Campaign', render: (c) => c.campaign_name ?? `#${c.campaign_id}` },
     { key: 'ip', label: 'IP' },
     { key: 'user_agent', label: 'User agent', render: (c) => <span className="break-all text-xs">{c.user_agent}</span> },
-    { key: 'params', label: 'Parameters', render: (c) => <span className="break-all text-xs">{formatJson(c.params)}</span> },
+    { key: 'source_name', label: 'Affiliate', render: (c) => c.source_name ?? '—' },
+    {
+      key: 'fields',
+      label: 'Tracking fields',
+      render: (c) => (
+        <div className="break-all text-xs">
+          {Object.entries(c.fields ?? {}).map(([k, v]) => `${k}=${v}`).join('  ') || '—'}
+          {c.unresolved_params?.length > 0 && (
+            <div className="mt-1 rounded bg-amber-100 px-1 text-amber-900" title="The affiliate sent the macro name instead of a value">
+              Unresolved macro: {c.unresolved_params.join(', ')}
+            </div>
+          )}
+        </div>
+      ),
+    },
+    { key: 'extra_params', label: 'Extra parameters', render: (c) => <span className="break-all text-xs">{formatJson(c.extra_params)}</span> },
   ];
 
   return (

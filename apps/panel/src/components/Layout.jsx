@@ -6,9 +6,15 @@ import { api } from '../api.js';
 const LINKS = [
   ['/campaigns', 'Campaigns'],
   ['/offers', 'Offers'],
+  ['/sources', 'Sources'],
+  ['/payout-rules', 'Payout rules'],
+  ['/report', 'Daily report'],
   ['/clicks', 'Click log'],
   ['/conversions', 'Conversions'],
-  ['/postbacks', 'Postback log'],
+  ['/import', 'Import CSV'],
+  ['/postbacks', 'Incoming postbacks'],
+  ['/postbacks-out', 'Outgoing postbacks'],
+  ['/statuses', 'Statuses'],
   ['/settings', 'Settings'],
 ];
 

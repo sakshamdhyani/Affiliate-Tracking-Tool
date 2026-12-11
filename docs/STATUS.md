@@ -1,6 +1,6 @@
 # Project status
 
-_Last updated: 2026-12-11 — local verification session on the Mac._
+_Last updated: 2026-12-11 — v0.1 verified locally and tagged; v0.2 built (see below)._
 
 ## Source documents
 
@@ -14,34 +14,41 @@ https://claude.ai/artifact/VrGatXc6tfzCN4j75eWSMc. If they change, update the co
 
 Working rule: **follow the release plan exactly, one release at a time. Do not add features from later releases.**
 
-## Where we are: v0.1 "Walking skeleton"
+## Where we are: v0.2 "Affiliate-ready" (built, verified locally; not deployed)
 
-**Code-complete; CI green; verified locally on the Mac (2026-12-11):** `npm test` 71/71, panel build, real Postgres 17 + Redis, smoke script all PASS (incl. click < 100 ms), admin login via Redis sessions, every panel page loads without errors. Still open: ZIP-offer click-through in the panel UI and the CRM side (gap 4).
+v0.1 was verified on the Mac on 2026-12-11 (tests, build, smoke, panel click-through) and tagged `v0.1.0`.
+v0.2 is code-complete. **`npm test` 119/119** (unit + API incl. T-0201 … T-0212), panel builds, migration 0002 up → down → up
+works, and `npm run smoke:v02` passes against real Postgres, real Redis, the click server and the worker.
 
 | Area | State |
 | --- | --- |
-| `packages/core` (placeholders, subid, statuses, page rendering) | Done, unit tests pass in CI |
-| `packages/db` (migration 0001, queries) | Done; migration up → down → up passes in CI |
-| `apps/click` (click, `/p/:offerId/*`, incoming postback) | Done, covered by API tests |
-| `apps/api` (auth, offers + ZIP upload, campaigns, logs, settings, domains, scripts) | Done, covered by API tests T-0101 … T-0113 |
-| `apps/panel` (login, offers, campaigns, click log, conversions, postback log, settings) | Builds in CI; **never opened in a browser** |
-| `tests/smoke.mjs`, `deploy/*` | Written, **never run** |
-| CI (`.github/workflows/ci.yml`) | Unit tests, API tests, panel build, migration round trip |
+| Migration `0002_affiliate_ready` | sources, tracking columns on clicks, conversion_types, payout_rules, conversion_history, campaign_postbacks, postback_out_log; `conversions.payout/currency` renamed to `revenue/revenue_currency`, new `payout*`, `payable` columns |
+| `packages/core` | placeholders (full list, `{date:}`, `{conversion_time:}`, `{status:a=1 …}`), parameter mapping + unresolved-macro flag, payout rule matching + payable table, retry delays, CSV reader |
+| `packages/db` | `conversionService.applyConversion` = the one transaction used by postbacks and CSV import; reports query |
+| `packages/queue`, `apps/worker` | BullMQ `postback-out`; 6 attempts (now, +1 min, +5 min, +30 min, +2 h, +6 h ≈ 8.6 h); every attempt in `postback_out_log` |
+| `apps/api` | sources (+ test-postback), payout rules, conversion types, campaign postbacks, outgoing log + resend, conversion detail, CSV import, daily report |
+| `apps/panel` | Sources, Payout rules, Statuses, Daily report, Import CSV, Outgoing postbacks, Conversion detail; campaign form (source, mapping override, extra postbacks); click log shows tracking fields and unresolved macros |
+| Not done | the real side-by-side test with an affiliate, the server deploy (local only by decision), the CRM changes |
 
-### Decisions made
+### Decisions and assumptions in v0.2 (the plan was silent or ambiguous)
 
-- **Local only until the whole project is finished.** Nothing is deployed; the server steps of v0.1 (Ubuntu, Caddy, SSL, real phone demo) are postponed. The deploy files exist but are untested.
-- **Login rate limit** is configurable (`LOGIN_MAX_ATTEMPTS`, default 10 per 15 min, as in the plan). Test T-0113 sets it to 6.
-- **Placeholder engine** follows the spec: an unknown `{name}` becomes empty. This also affects `{x}` inside *inline* minified scripts in `index.html`. Vite builds keep JS in separate files, so it only matters for inline scripts.
-- **API tests use an in-memory session store**, so they need Postgres but not Redis. The real Redis session path (`apps/api/src/server.js`) has not been run.
+- **Outgoing jobs are queued after the DB commit**, not inside the transaction (Redis cannot join it). If Redis is down at that moment the conversion is saved but the postback is not queued; the failure is logged (`[queue] could not queue …`) and it can be sent with Resend only once it has a log row, so for now check the click server log. An outbox table would close this; not in the plan.
+- **"5 attempts … about 9 hours"** is implemented as the first attempt plus 5 retries (1 min, 5 min, 30 min, 2 h, 6 h = 8 h 36 min), 6 attempts in total.
+- **Job id** is `<conversion>-<status>-<target type>-<target id>` (BullMQ forbids `:` in custom ids); finished jobs are kept 30 days so the id is not reused. A sale → rejected → sale cycle therefore sends the second "sale" only through Resend.
+- **Postback `payout=` is our revenue**; the affiliate's payout comes only from payout rules. The payout sent to the affiliate is the amount if `payable`, else 0.
+- **Revenue when the CRM sends none stays empty.** The plan says "else the offer's default revenue", but no `offers.default_revenue` column is in the v0.2 database changes (the spec has it for later). **Question for the owner:** add it now or leave it for the offer settings in v0.4?
+- **Profit** is not defined in the plan; the report uses confirmed revenue − payable payout, per currency (hold revenue is shown separately). Tell me if you want it computed differently.
+- Conversions count in the report on the day they were first recorded, by current status. Unique clicks = distinct IP + user agent per day.
+- Rule country is stored and compared but no geo exists before v0.3, so a rule with a country never matches yet.
+- CSV import accepts `revenue` (or `payout`, as the CRM names it); it does not write to the incoming postback log, results are shown per line.
+- A new package `packages/queue` was added (not in the plan's layout) so the click server, API and worker share job options.
 
 ### Known gaps / not yet verified
 
-1. Run the whole stack locally with real Postgres and Redis (`npm run dev:click`, `dev:api`, `dev:panel`) and click through the panel: create offer (redirect and ZIP), create campaign, open the link, send postbacks, read the logs.
-2. Run `npm run smoke -- --host track.localhost --alias smoke --base http://127.0.0.1:3001 --setup` against the running click server.
-3. Check the "click under 100 ms" criterion with a local page.
-4. CRM side (separate MERN app): store the subid from `window.KT.subid` on the lead, send postbacks to the URL shown in the panel's Settings page.
-5. Optional dev convenience (not built): a `SESSION_STORE=memory` option so local development does not need Redis.
+1. ZIP-offer click-through in the panel, and the full v0.2 demo by hand in the browser (create source, rule, campaign in the UI, then click and postback). The screens load without errors, and the API flow is covered by tests and `smoke:v02`.
+2. Real retry timing over hours was not waited for; the delay table and one real delayed job in Redis were checked.
+3. CRM side (separate MERN app): store `window.KT.subid` on the lead, send postbacks to the URL in Settings; to send repeat orders add `tid`.
+4. Side-by-side test with Keitaro (plan: redirect offer to the Keitaro campaign with `sub_id_5={subid}`; keep our source postback OFF during the test so the affiliate is not paid twice).
 
 ## Windows note (why development moved to the MacBook)
 
@@ -49,11 +56,9 @@ On the Windows PC, Windows Application Control blocks the native file `@rolldown
 
 ## Next steps
 
-0. (Done 2026-12-11) Mac setup: local Postgres role `tracker`/db `tracker` + `tracker_test`, `.env` from example, `npm run migrate`, `domain:add track.localhost`. Note `admin:create` needs a TTY for the prompt; pass the password as 2nd arg otherwise.
-
-1. On the Mac: follow "Run locally" in the README, run `npm test` and `npm run build`, fix anything that fails.
-2. Do the manual run-through above (gaps 1–3) and fix what it shows.
-3. When v0.1 works locally, tag it (`git tag v0.1.0`) and start **v0.2 — Affiliate-ready** from the release plan: sources with parameter mapping, placeholders in URLs and postbacks, statuses lead/sale/rejected/trash with transitions and `tid`, payout rules (CPL/CPA) and the payable flag, outgoing postback queue with retries and resend, the report by date/campaign/affiliate.
+1. Answer the open questions above (offer default revenue, profit definition).
+2. Click through the v0.2 demo by hand in the panel, fix what shows.
+3. Tag `v0.2.0`, then start **v0.3 — Smart routing** (flows, filters, geo/device, bots, landings, uniqueness, simulation).
 
 ## Handy commands
 
@@ -63,6 +68,8 @@ npm run test:unit
 npm run test:api
 npm run build               # panel
 npm run migrate             # / migrate:down
-npm run admin:create -- you@example.com
+npm run admin:create -- you@example.com 'a-long-password'   # password arg needed when there is no terminal
+npm run dev:worker          # outgoing postbacks (needs Redis)
+npm run smoke:v02 -- --host track.localhost   # v0.2 end-to-end (click server + worker running)
 npm run domain:add -- track.localhost
 ```

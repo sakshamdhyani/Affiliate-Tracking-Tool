@@ -22,7 +22,7 @@ describe('incoming postback', () => {
   const send = (query, { key = POSTBACK_KEY } = {}) =>
     env.click().get(`/${key}/postback`).set('Host', TRACK_HOST).query(query);
   const conversions = async () =>
-    (await env.pool.query('SELECT subid, tid, status, payout::float AS payout, currency, campaign_id FROM conversions ORDER BY id')).rows;
+    (await env.pool.query('SELECT subid, tid, status, revenue::float AS revenue, revenue_currency AS currency, campaign_id FROM conversions ORDER BY id')).rows;
   const logRows = async () =>
     (await env.pool.query('SELECT outcome, error, method FROM postback_in_log ORDER BY id')).rows;
 
@@ -31,7 +31,7 @@ describe('incoming postback', () => {
     expect(res.status).toBe(200);
     expect(res.text).toBe('OK');
     expect(await conversions()).toEqual([
-      { subid, tid: '', status: 'lead', payout: null, currency: null, campaign_id: campaign.id },
+      { subid, tid: '', status: 'lead', revenue: null, currency: null, campaign_id: campaign.id },
     ]);
     expect(await logRows()).toEqual([{ outcome: 'created', error: null, method: 'GET' }]);
   });
@@ -47,14 +47,14 @@ describe('incoming postback', () => {
   it('T-0107: lead then sale with payout=700 turns the conversion into a sale', async () => {
     await send({ subid, status: 'lead' });
     await send({ subid, status: 'sale', payout: '700', currency: 'inr' }).expect(200);
-    expect(await conversions()).toMatchObject([{ status: 'sale', payout: 700, currency: 'INR' }]);
+    expect(await conversions()).toMatchObject([{ status: 'sale', revenue: 700, currency: 'INR' }]);
   });
 
   it('T-0108: a lead after a sale is refused, logged, and the sale stays', async () => {
     await send({ subid, status: 'sale', payout: '700' });
     const res = await send({ subid, status: 'lead' });
     expect(res.status).toBe(409);
-    expect(await conversions()).toMatchObject([{ status: 'sale', payout: 700 }]);
+    expect(await conversions()).toMatchObject([{ status: 'sale', revenue: 700 }]);
     const last = (await logRows()).at(-1);
     expect(last.outcome).toBe('error');
     expect(last.error).toMatch(/status change not allowed/);
@@ -83,11 +83,11 @@ describe('incoming postback', () => {
 
   it('logs a missing subid, an unknown status and a bad payout', async () => {
     await send({ status: 'lead' });
-    await send({ subid, status: 'rejected' });
+    await send({ subid, status: 'bogus' });
     await send({ subid, status: 'lead', payout: 'abc' });
     expect((await logRows()).map((r) => r.error)).toEqual([
       'subid missing',
-      'unknown status "rejected"',
+      'unknown status "bogus"',
       'payout is not a valid number',
     ]);
   });
@@ -95,7 +95,7 @@ describe('incoming postback', () => {
   it('POST works with a form body and a JSON body', async () => {
     await env.click().post(`/${POSTBACK_KEY}/postback`).set('Host', TRACK_HOST).type('form').send({ subid, status: 'lead' }).expect(200);
     await env.click().post(`/${POSTBACK_KEY}/postback`).set('Host', TRACK_HOST).send({ subid, status: 'sale', payout: 5 }).expect(200);
-    expect(await conversions()).toMatchObject([{ status: 'sale', payout: 5 }]);
+    expect(await conversions()).toMatchObject([{ status: 'sale', revenue: 5 }]);
     expect((await logRows()).map((r) => r.method)).toEqual(['POST', 'POST']);
   });
 

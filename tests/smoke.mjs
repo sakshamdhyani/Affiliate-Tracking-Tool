@@ -123,8 +123,8 @@ try {
     check('wrong key is refused (403)', wrong.status === 403, String(wrong.status));
 
     // 3. Database + logs
-    const { rows: conv } = await pool.query(`SELECT status, payout::float AS payout FROM conversions WHERE subid = $1`, [subid]);
-    check('one conversion, now a sale with payout 700', conv.length === 1 && conv[0].status === 'sale' && conv[0].payout === 700, JSON.stringify(conv));
+    const { rows: conv } = await pool.query(`SELECT status, revenue::float AS revenue FROM conversions WHERE subid = $1`, [subid]);
+    check('one conversion, now a sale with revenue 700', conv.length === 1 && conv[0].status === 'sale' && conv[0].revenue === 700, JSON.stringify(conv));
     const { rows: logs } = await pool.query(
       `SELECT outcome, error FROM postback_in_log WHERE query->>'subid' = $1 ORDER BY id`,
       [subid],

@@ -1,22 +1,26 @@
-// v0.1 status rules: only `lead` and `sale`.
-// A lead can become a sale; a sale is never turned back into a lead.
-// (v0.2 replaces this with the editable conversion_types table.)
+// Status rules (release plan v0.2). The table `conversion_types` is the source of
+// truth at runtime; this file holds the seed defaults and the pure checks.
 
-export const STATUSES = Object.freeze(['lead', 'sale']);
+export const STATUSES = Object.freeze(['lead', 'sale', 'rejected', 'trash']);
 
-const NEXT = Object.freeze({
-  lead: ['sale'],
-  sale: [],
+/** Same as the seeded rows of migration 0002. */
+export const DEFAULT_TYPES = Object.freeze({
+  lead: { counts_conversion: true, revenue_bucket: 'hold', next_statuses: ['sale', 'rejected', 'trash'] },
+  sale: { counts_conversion: true, revenue_bucket: 'confirmed', next_statuses: ['rejected'] },
+  rejected: { counts_conversion: false, revenue_bucket: 'rejected', next_statuses: ['sale'] },
+  trash: { counts_conversion: false, revenue_bucket: 'none', next_statuses: [] },
 });
 
-export function isKnownStatus(status) {
-  return STATUSES.includes(status);
+/** @param {Record<string, {next_statuses:string[]}>} types  status → type row */
+export function isKnownStatus(types, status) {
+  return Object.prototype.hasOwnProperty.call(types, status);
 }
 
 /**
+ * @param {Record<string, {next_statuses:string[]}>} types
  * @returns {'same'|'allowed'|'refused'}
  */
-export function checkTransition(from, to) {
+export function checkTransition(types, from, to) {
   if (from === to) return 'same';
-  return (NEXT[from] ?? []).includes(to) ? 'allowed' : 'refused';
+  return (types[from]?.next_statuses ?? []).includes(to) ? 'allowed' : 'refused';
 }

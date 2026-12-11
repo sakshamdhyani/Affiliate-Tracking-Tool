@@ -9,6 +9,13 @@ import Clicks from './pages/Clicks.jsx';
 import Conversions from './pages/Conversions.jsx';
 import PostbackLog from './pages/PostbackLog.jsx';
 import Settings from './pages/Settings.jsx';
+import Sources from './pages/Sources.jsx';
+import PayoutRules from './pages/PayoutRules.jsx';
+import Statuses from './pages/Statuses.jsx';
+import ConversionDetail from './pages/ConversionDetail.jsx';
+import OutgoingLog from './pages/OutgoingLog.jsx';
+import Report from './pages/Report.jsx';
+import Import from './pages/Import.jsx';
 
 export default function App() {
   const me = useQuery({ queryKey: ['me'], queryFn: () => api('/me') });
@@ -27,6 +34,13 @@ export default function App() {
         <Route path="/campaigns" element={<Campaigns />} />
         <Route path="/clicks" element={<Clicks />} />
         <Route path="/conversions" element={<Conversions />} />
+        <Route path="/conversions/:id" element={<ConversionDetail />} />
+        <Route path="/sources" element={<Sources />} />
+        <Route path="/payout-rules" element={<PayoutRules />} />
+        <Route path="/statuses" element={<Statuses />} />
+        <Route path="/report" element={<Report />} />
+        <Route path="/import" element={<Import />} />
+        <Route path="/postbacks-out" element={<OutgoingLog />} />
         <Route path="/postbacks" element={<PostbackLog />} />
         <Route path="/settings" element={<Settings />} />
         <Route path="*" element={<div className="p-4">Page not found.</div>} />

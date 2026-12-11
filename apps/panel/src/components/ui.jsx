@@ -133,6 +133,11 @@ export function StatusBadge({ status }) {
   const colors = {
     lead: 'bg-blue-100 text-blue-800',
     sale: 'bg-green-100 text-green-800',
+    rejected: 'bg-amber-100 text-amber-800',
+    trash: 'bg-slate-200 text-slate-700',
+    sent: 'bg-green-100 text-green-800',
+    pending: 'bg-amber-100 text-amber-800',
+    failed: 'bg-red-100 text-red-800',
     active: 'bg-green-100 text-green-800',
     paused: 'bg-slate-200 text-slate-700',
     error: 'bg-red-100 text-red-800',

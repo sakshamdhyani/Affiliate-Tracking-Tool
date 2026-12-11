@@ -4,7 +4,10 @@
 //   GET|POST /:key/postback      incoming postback from the CRM
 import path from 'node:path';
 import express from 'express';
-import { createSubid, buildPlaceholderContext, fillPlaceholders, renderLocalPage } from '@tracker/core';
+import {
+  createSubid, buildPlaceholderContext, fillPlaceholders, renderLocalPage,
+  clickFields, mapParams, mergeMappings,
+} from '@tracker/core';
 import { clicks } from '@tracker/db';
 import { createCampaignCache } from './campaignCache.js';
 import { createPageCache } from './pageCache.js';
@@ -32,8 +35,9 @@ function collectParams(query) {
  * @param {import('pg').Pool} opts.pool
  * @param {string} opts.pagesDir         folder holding offer-<id>/ page folders
  * @param {number} [opts.cacheTtlMs]     campaign cache expiry
+ * @param {import('bullmq').Queue|null} [opts.queue]  outgoing postback queue (null = nothing is sent)
  */
-export function createClickApp({ pool, pagesDir, cacheTtlMs = 30_000 }) {
+export function createClickApp({ pool, pagesDir, cacheTtlMs = 30_000, queue = null }) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1); // Caddy in front: req.ip = visitor's real IP
@@ -64,7 +68,7 @@ export function createClickApp({ pool, pagesDir, cacheTtlMs = 30_000 }) {
   });
 
   // ── Incoming postback ───────────────────────────────────────────────────
-  const postback = createPostbackHandler(pool);
+  const postback = createPostbackHandler(pool, { queue });
   const parseBody = [express.urlencoded({ extended: false, limit: '20kb' }), express.json({ limit: '20kb' })];
   app.get('/:key/postback', postback);
   app.post('/:key/postback', ...parseBody, postback);
@@ -87,22 +91,31 @@ export function createClickApp({ pool, pagesDir, cacheTtlMs = 30_000 }) {
       }
     }
 
+    // Parameter mapping: source default, campaign override (release plan v0.2).
+    const mapping = mergeMappings(campaign.source_mapping, campaign.campaign_mapping);
+    const mapped = mapParams(req.query, mapping);
     const click = {
       subid: createSubid(),
       campaignId: campaign.id,
       offerId: campaign.offer_id,
+      sourceId: campaign.source_id,
       ip: normaliseIp(req.ip),
       userAgent: (req.get('user-agent') ?? '').slice(0, 1000) || null,
       referrer: (req.get('referer') ?? '').slice(0, 2000) || null,
       params: collectParams(req.query),
+      fields: mapped.fields,
+      extra: mapped.extra,
+      unresolved: mapped.unresolved,
     };
     await clicks.insert(pool, click);
 
     const ctx = buildPlaceholderContext({
-      subid: click.subid,
-      campaign_id: click.campaignId,
-      offer_id: click.offerId,
-      params: click.params,
+      ...clickFields(click, {
+        campaignName: campaign.name,
+        offerName: campaign.offer_name,
+        sourceName: campaign.source_name ?? '',
+      }),
+      params: { ...click.params, ...click.extra },
     });
 
     res.set('Cache-Control', 'no-store');

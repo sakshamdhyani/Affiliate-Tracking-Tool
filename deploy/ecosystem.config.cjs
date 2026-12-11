@@ -24,5 +24,16 @@ module.exports = {
       kill_timeout: 10000,
       env: { NODE_ENV: 'production' },
     },
+    {
+      // Worker: sends outgoing postbacks (BullMQ), with retries. One process is enough for v0.2.
+      name: 'tracker-worker',
+      cwd: __dirname + '/..',
+      script: 'apps/worker/src/server.js',
+      exec_mode: 'fork',
+      instances: 1,
+      max_memory_restart: '300M',
+      kill_timeout: 10000,
+      env: { NODE_ENV: 'production' },
+    },
   ],
 };

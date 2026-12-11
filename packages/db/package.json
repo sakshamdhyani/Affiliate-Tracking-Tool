@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@tracker/config": "*",
+    "@tracker/core": "*",
     "node-pg-migrate": "^9.0.1",
     "pg": "^8.23.1"
   }

@@ -1,0 +1,15 @@
+{
+  "name": "@tracker/queue",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.js",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "dependencies": {
+    "@tracker/core": "*",
+    "bullmq": "^6.7.13",
+    "ioredis": "^6.1.1"
+  }
+}

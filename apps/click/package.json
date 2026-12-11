@@ -12,6 +12,7 @@
     "@tracker/config": "*",
     "@tracker/core": "*",
     "@tracker/db": "*",
+    "@tracker/queue": "*",
     "express": "^5.3.0"
   }
 }

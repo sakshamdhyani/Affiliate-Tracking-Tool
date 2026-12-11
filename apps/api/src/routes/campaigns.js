@@ -1,8 +1,9 @@
 import express from 'express';
 import { z } from 'zod';
-import { campaigns, domains, offers } from '@tracker/db';
+import { campaignPostbacks, campaigns, domains, offers, sources } from '@tracker/db';
 import { HttpError, notFound, parse, parseId } from '../lib/http.js';
 import { trackingUrl } from '../lib/urls.js';
+import { mappingSchema, method, statusList, urlTemplate } from '../lib/schemas.js';
 
 const RESERVED_ALIASES = new Set(['p', 'api', 'internal', 'robots', 'favicon']);
 
@@ -17,7 +18,16 @@ const campaignSchema = z.object({
     .regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/, 'Use letters, digits, "-" and "_" only')
     .refine((a) => !RESERVED_ALIASES.has(a.toLowerCase()), 'This alias is reserved'),
   offer_id: z.coerce.number().int().positive(),
+  source_id: z.coerce.number().int().positive().nullable().optional().default(null),
+  mapping: mappingSchema,
   status: z.enum(['active', 'paused']).default('active'),
+});
+
+const postbackSchema = z.object({
+  url: urlTemplate,
+  method,
+  statuses: statusList,
+  active: z.boolean().default(true),
 });
 
 function withLink(cfg, c) {
@@ -29,6 +39,7 @@ async function checkRefs(pool, data) {
   if (!domain) throw new HttpError(400, 'domain_id: domain not found');
   if (domain.is_admin) throw new HttpError(400, 'domain_id: the admin domain cannot be used for tracking links');
   if (!(await offers.get(pool, data.offer_id))) throw new HttpError(400, 'offer_id: offer not found');
+  if (data.source_id && !(await sources.get(pool, data.source_id))) throw new HttpError(400, 'source_id: source not found');
 }
 
 function toDb(data) {
@@ -37,6 +48,8 @@ function toDb(data) {
     domainId: data.domain_id,
     alias: data.alias,
     offerId: data.offer_id,
+    sourceId: data.source_id,
+    mapping: data.mapping,
     status: data.status,
   };
 }
@@ -77,6 +90,35 @@ export function campaignsRouter({ pool, cfg }) {
     });
     if (!updated) throw notFound('Campaign not found');
     res.json(withLink(cfg, updated));
+  });
+
+  // ── Extra postbacks of a campaign (Telegram, CRM webhook …) ─────────────
+  async function ownCampaign(req) {
+    const id = parseId(req.params.id);
+    if (!(await campaigns.get(pool, id))) throw notFound('Campaign not found');
+    return id;
+  }
+
+  router.get('/:id/postbacks', async (req, res) => {
+    res.json({ items: await campaignPostbacks.list(pool, await ownCampaign(req)) });
+  });
+
+  router.post('/:id/postbacks', async (req, res) => {
+    const id = await ownCampaign(req);
+    res.status(201).json(await campaignPostbacks.create(pool, id, parse(postbackSchema, req.body ?? {})));
+  });
+
+  router.put('/:id/postbacks/:pbId', async (req, res) => {
+    const id = await ownCampaign(req);
+    const pb = await campaignPostbacks.update(pool, id, parseId(req.params.pbId), parse(postbackSchema, req.body ?? {}));
+    if (!pb) throw notFound('Postback not found');
+    res.json(pb);
+  });
+
+  router.delete('/:id/postbacks/:pbId', async (req, res) => {
+    const id = await ownCampaign(req);
+    if (!(await campaignPostbacks.remove(pool, id, parseId(req.params.pbId)))) throw notFound('Postback not found');
+    res.status(204).end();
   });
 
   return router;

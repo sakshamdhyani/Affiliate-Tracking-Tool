@@ -6,8 +6,11 @@ import { authRouter, requireAuth, sessionMiddleware } from './auth.js';
 import { HttpError, errorHandler, requestId } from './lib/http.js';
 import { offersRouter } from './routes/offers.js';
 import { campaignsRouter } from './routes/campaigns.js';
-import { clicksRouter, conversionsRouter, postbacksRouter } from './routes/logs.js';
+import { clicksRouter, conversionsRouter, postbacksRouter, reportsRouter } from './routes/logs.js';
 import { domainsRouter, settingsRouter } from './routes/settings.js';
+import { sourcesRouter } from './routes/sources.js';
+import { payoutRulesRouter } from './routes/payoutRules.js';
+import { conversionTypesRouter } from './routes/conversionTypes.js';
 
 /**
  * @param {object} opts
@@ -15,8 +18,10 @@ import { domainsRouter, settingsRouter } from './routes/settings.js';
  * @param {object} opts.cfg                validated config
  * @param {object} [opts.store]            express-session store (Redis in production; memory if omitted)
  * @param {string} [opts.panelDir]         built panel to serve (apps/panel/dist)
+ * @param {import('bullmq').Queue|null} [opts.queue]  outgoing postback queue (resend, CSV import)
+ * @param {Function} [opts.send]           HTTP sender for test postbacks (tests replace it)
  */
-export function createApiApp({ pool, cfg, store, panelDir }) {
+export function createApiApp({ pool, cfg, store, panelDir, queue = null, send }) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
@@ -32,8 +37,12 @@ export function createApiApp({ pool, cfg, store, panelDir }) {
   api.use('/offers', auth, offersRouter({ pool, cfg }));
   api.use('/campaigns', auth, campaignsRouter({ pool, cfg }));
   api.use('/clicks', auth, clicksRouter({ pool, cfg }));
-  api.use('/conversions', auth, conversionsRouter({ pool, cfg }));
-  api.use('/postbacks', auth, postbacksRouter({ pool }));
+  api.use('/conversions', auth, conversionsRouter({ pool, cfg, queue }));
+  api.use('/postbacks', auth, postbacksRouter({ pool, queue }));
+  api.use('/sources', auth, sourcesRouter({ pool, send }));
+  api.use('/payout-rules', auth, payoutRulesRouter({ pool }));
+  api.use('/conversion-types', auth, conversionTypesRouter({ pool }));
+  api.use('/reports', auth, reportsRouter({ pool, cfg }));
   api.use('/settings', auth, settingsRouter({ pool, cfg }));
   api.use('/domains', auth, domainsRouter({ pool }));
   api.use((req, res, next) => next(new HttpError(404, 'Not found')));

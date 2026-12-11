@@ -35,8 +35,24 @@ export async function createTestEnv({ loginMaxAttempts = 100 } = {}) {
     },
   });
   const pool = createPool(databaseUrl, { max: 5 });
-  const apiApp = createApiApp({ pool, cfg, store: new session.MemoryStore() });
-  const clickApp = createClickApp({ pool, pagesDir: cfg.PAGES_DIR, cacheTtlMs: 0 });
+  // Fake BullMQ queue: records the jobs instead of needing Redis.
+  const queue = {
+    jobs: [],
+    async add(name, data, opts) {
+      // Same de-duplication BullMQ does for a repeated job id.
+      if (opts?.jobId && queue.jobs.some((j) => j.opts.jobId === opts.jobId)) return;
+      queue.jobs.push({ name, data, opts });
+    },
+  };
+  // Fake HTTP sender for "send test postback".
+  const sent = [];
+  const sender = { next: { ok: true, httpStatus: 200, response: 'ok', error: null } };
+  const send = async (req) => {
+    sent.push(req);
+    return sender.next;
+  };
+  const apiApp = createApiApp({ pool, cfg, store: new session.MemoryStore(), queue, send });
+  const clickApp = createClickApp({ pool, pagesDir: cfg.PAGES_DIR, cacheTtlMs: 0, queue });
 
   const env = {
     pool,
@@ -44,11 +60,23 @@ export async function createTestEnv({ loginMaxAttempts = 100 } = {}) {
     pagesDir: cfg.PAGES_DIR,
     apiApp,
     clickApp,
+    queue,
+    sent,
+    sender,
     click: () => request(clickApp),
     async reset() {
       await pool.query(
-        'TRUNCATE clicks, conversions, postback_in_log, campaigns, offers, domains, users RESTART IDENTITY CASCADE',
+        `TRUNCATE clicks, conversions, conversion_history, postback_in_log, postback_out_log, campaign_postbacks,
+                 payout_rules, campaigns, sources, offers, domains, users RESTART IDENTITY CASCADE`,
       );
+      await pool.query(
+        `UPDATE conversion_types SET next_statuses = CASE status
+           WHEN 'lead' THEN '{sale,rejected,trash}'::text[] WHEN 'sale' THEN '{rejected}'::text[]
+           WHEN 'rejected' THEN '{sale}'::text[] ELSE '{}'::text[] END`,
+      );
+      env.queue.jobs.length = 0;
+      env.sent.length = 0;
+      env.sender.next = { ok: true, httpStatus: 200, response: 'ok', error: null };
       await pool.query(
         `INSERT INTO settings (key, value) VALUES ('postback_key', $1)
          ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
@@ -77,7 +105,7 @@ export async function createTestEnv({ loginMaxAttempts = 100 } = {}) {
 }
 
 /** Creates a tracking domain, an offer and a campaign through the API; returns their rows. */
-export async function seedCampaign(env, agent, { type = 'redirect', alias = 'abc', status = 'active', url } = {}) {
+export async function seedCampaign(env, agent, { type = 'redirect', alias = 'abc', status = 'active', url, sourceId = null, mapping = [] } = {}) {
   const { rows } = await env.pool.query(
     `INSERT INTO domains (host) VALUES ($1) ON CONFLICT (host) DO UPDATE SET host = EXCLUDED.host RETURNING id`,
     [TRACK_HOST],
@@ -96,7 +124,7 @@ export async function seedCampaign(env, agent, { type = 'redirect', alias = 'abc
   const campaign = (
     await agent
       .post('/api/campaigns')
-      .send({ name: `Campaign ${alias}`, domain_id: domainId, alias, offer_id: offer.id, status })
+      .send({ name: `Campaign ${alias}`, domain_id: domainId, alias, offer_id: offer.id, status, source_id: sourceId, mapping })
       .expect(201)
   ).body;
   return { domainId, offer, campaign };
