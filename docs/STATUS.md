@@ -56,13 +56,24 @@ tests, the panel build and the three smoke scripts against running click, worker
 So the 2 s target is **not quite met** on this data. About 1 s is reading the summary rows; the random test data barely compresses into summaries, and Postgres was not tuned. Measure again on real data and the server.
 Saved reports keep fixed dates, not "last 7 days".
 
+### Load tests on the Windows PC (2026-12-11)
+
+Run with a one-off script (not `tests/load/k6.js`, k6 is not installed): real click app and PostgreSQL, **in-memory stand-in for Redis**, load made on the same PC, one click process.
+
+| Test | Result |
+| --- | --- |
+| T-0401: 100 clicks/s + 5 postbacks/s, 10 min (no ramp) | 60,000 clicks all answered and stored; p95 4.3 ms, max 263 ms; 2,999 of 2,999 postbacks OK; queue empty 0.8 s after |
+| T-0402: database stopped for 60 s | 18,000 clicks all answered and stored; p95 4.6 ms during the stop; queue reached 6,115 and emptied after restart |
+
+**Postbacks fail while the database is down:** they get a 500 and are not saved (about 300 in the 60 s test). The plan does not say what should happen; the CRM has to resend them (**owner to check that it retries**).
+
 ### Not verified
 
 1. **Nothing was clicked in a browser.** The panel could not be built on the Windows PC; CI only proves it compiles.
-2. T-0401 load test (`tests/load/k6.js`) has not been run.
+2. T-0401 with k6 and real Redis, on the server.
 3. T-0407 (real certificate) and the Caddyfile, PM2 and Redis settings need a server.
-4. The 50 ms click target is not measured with real Redis or on a server.
-5. Stopping a real Postgres or Redis under traffic was only simulated.
+4. Click speed with real Redis, the network and Caddy.
+5. Stopping Redis under traffic (only simulated in tests).
 
 ## Earlier: v0.3 "Smart routing" (built, verified locally; not deployed)
 
@@ -151,8 +162,8 @@ On the Windows PC, Windows Application Control blocks the native file `@rolldown
 ## Next steps
 
 1. On the Mac: `git pull`, `npm install`, `npm run migrate`, start click, API, worker and panel, and click through Dashboard, Reports, Domains, offer caps and exchange rates.
-2. Run the load test (`tests/load/k6.js`) and time a 30-day report with realistic data.
-3. When the checks in 1 and 2 pass, tag `v0.4.0`.
+2. Check that the CRM resends a postback that got an error.
+3. When the click-through in 1 passes, tag `v0.4.0`. Repeat the load test and report timing on the server at deploy time.
 4. Get GeoLite2 files (owner's MaxMind account) and try real country/ISP routing; hand-click the flow editor.
 5. Then **v0.5 — Team**.
 
