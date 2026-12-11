@@ -1,6 +1,6 @@
 # Project status
 
-_Last updated: 2026-12-11 — v1.1 partly done (what needs no real traffic); v1.0 not verified against Facebook; nothing run by hand._
+_Last updated: 2026-12-12 — v1.1 partly done (what needs no real traffic); v1.0 not verified against Facebook; full test suite green on the Mac (227 passed, 3 skipped)._
 
 ## Source documents
 
@@ -43,6 +43,12 @@ next steps are server memory settings and a daily roll-up table.
 Keitaro history export, switch-off checklist.
 
 **Small request noted for triage:** the Conversions screen cannot search by the affiliate's click ID.
+
+**Verified on the Mac (2026-12-12), after pulling:** `npm test` 227 passed, 3 skipped, 0 failed. T-1010 (backup → restore) first failed
+there because the Mac runs PostgreSQL 16 but `pg_dump` / `pg_restore` on the PATH were 17 (a 17 dump does not restore into 16).
+Fixed in code (`0643541`): with `PG_BIN_DIR` unset, the worker uses the client tools matching the database's major version
+(Homebrew `postgresql@N`, `/usr/lib/postgresql/N/bin`), else the PATH. v0.3 smoke scripts (`smoke:v02`, `smoke:v03`) were
+run on the Mac at the time of v0.3; not re-run since v0.4–v1.1.
 
 Also fixed: three v1.0 tests that compared summaries with raw data called the function wrongly and could not fail. Called
 correctly, they pass.
