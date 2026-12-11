@@ -615,7 +615,7 @@ Postbacks and landing → offer read `c:<subid>` first and fall back to Postgres
 
 Conversions count in the **click's** hour bucket, so CR is comparable; the separate "by conversion date" report reads `conversions` directly.
 
-**Report builder.** Input: date range, up to 3 group-by fields, filters, metrics. If every group-by and filter field exists in `stats_hourly`, the query runs there; otherwise (city, OS, browser, creative, sub_id_2–30, UTMs) it runs on raw `clicks` joined to `conversions` and is limited to the 2-month retention window. Computed metrics: CR = conversions / unique clicks, EPC = revenue / clicks, ROI = profit / cost, CPA = cost / conversions. CSV export streams rows so large exports don't use much memory.
+**Report builder.** Input: date range, up to 3 group-by fields, filters, metrics. If every group-by and filter field exists in `stats_hourly`, the query runs there; otherwise (city, OS, browser, creative, sub_id_2–30, UTMs) it runs on raw `clicks` joined to `conversions` and is limited to the 2-month retention window. Computed metrics: CR = conversions / unique clicks, EPC = revenue / clicks, ROI = profit / cost, CPA = cost / conversions. Since v1.0, profit = confirmed revenue − cost (owner decision 2026-12-11). CSV export streams rows so large exports don't use much memory.
 
 **Dashboard.** Today vs yesterday (same hour): clicks, leads, sales, revenue, payout, profit; top 5 campaigns and affiliates; queue length and last postback errors.
 

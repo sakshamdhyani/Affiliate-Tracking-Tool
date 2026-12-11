@@ -26,7 +26,7 @@ later. Everything that talks to Facebook is tested only against a stand-in that 
 | Worker | Facebook import every 30 minutes, Conversions API jobs, nightly backup + weekly restore check, five new alerts |
 | API / panel | Facebook screen, Facebook events log, campaign cost fields and Conversions API section, Facebook source template, backup state under Health |
 
-### Changed behaviour in v1.0 — owner to confirm
+### Changed behaviour in v1.0 — confirmed by the owner (2026-12-11)
 
 - **Profit is now confirmed revenue − cost.** Before it was revenue − payable payout. For payout campaigns the number is
   the same (their cost *is* the payable payout). For Facebook and manual campaigns payout is no longer subtracted.
