@@ -50,6 +50,20 @@ function toolArgs(databaseUrl) {
   return { args, env, database: decodeURIComponent(url.pathname.slice(1)) };
 }
 
+/**
+ * Folder of the client tools that match the server's major version. A dump from a newer pg_dump
+ * does not restore into an older server (e.g. 17 → 16), so with PG_BIN_DIR unset we look for the
+ * versioned install (Homebrew, Debian/Ubuntu) and otherwise fall back to the PATH.
+ */
+export async function findPgBin(major, explicit) {
+  if (explicit) return explicit;
+  const dirs = [`/opt/homebrew/opt/postgresql@${major}/bin`, `/usr/local/opt/postgresql@${major}/bin`, `/usr/lib/postgresql/${major}/bin`];
+  for (const dir of dirs) if (await fs.access(path.join(dir, 'pg_dump')).then(() => true, () => false)) return dir;
+  return undefined;
+}
+
+const serverMajor = (db) => db.query('SHOW server_version_num').then((r) => Math.floor(Number(r.rows[0].server_version_num) / 10000));
+
 function run(tool, args, env, binDir) {
   return new Promise((resolve, reject) => {
     const child = spawn(binDir ? path.join(binDir, tool) : tool, args, { env, stdio: ['ignore', 'ignore', 'pipe'] });
@@ -86,6 +100,7 @@ export async function runBackup({ pool, cfg, storage, now = new Date() }) {
   try {
     const file = path.join(dir, 'tracker.dump');
     const { args, env, database } = toolArgs(cfg.DATABASE_URL);
+    const binDir = await findPgBin(await serverMajor(pool), cfg.PG_BIN_DIR);
     // The dump and the counts see the same moment, so a restore must match exactly.
     const client = await pool.connect();
     let counts;
@@ -94,7 +109,7 @@ export async function runBackup({ pool, cfg, storage, now = new Date() }) {
       const snapshot = (await client.query('SELECT pg_export_snapshot() AS s')).rows[0].s;
       counts = await countRows(client);
       await run('pg_dump', [...args, '-d', database, '-Fc', '-f', file, `--snapshot=${snapshot}`,
-        '--exclude-table-data=public.clicks', '--exclude-table-data=public.clicks_*'], env, cfg.PG_BIN_DIR);
+        '--exclude-table-data=public.clicks', '--exclude-table-data=public.clicks_*'], env, binDir);
     } finally {
       await client.query('COMMIT').catch(() => {});
       client.release();
@@ -155,7 +170,8 @@ export async function checkRestore({ pool, cfg, storage, now = new Date() }) {
     await fs.writeFile(file, await storage.get(backup.location));
     await emptyScratch(cfg.BACKUP_CHECK_DATABASE_URL);
     const { args, env, database } = toolArgs(cfg.BACKUP_CHECK_DATABASE_URL);
-    await run('pg_restore', [...args, '-d', database, '--no-owner', '--no-privileges', '--exit-on-error', file], env, cfg.PG_BIN_DIR);
+    const binDir = await findPgBin(await withDatabase(cfg.BACKUP_CHECK_DATABASE_URL, serverMajor), cfg.PG_BIN_DIR);
+    await run('pg_restore', [...args, '-d', database, '--no-owner', '--no-privileges', '--exit-on-error', file], env, binDir);
     const counts = await withDatabase(cfg.BACKUP_CHECK_DATABASE_URL, countRows);
     const wrong = Object.entries(backup.row_counts).filter(([table, n]) => counts[table] !== n);
     if (wrong.length) error = `row counts differ: ${wrong.map(([t, n]) => `${t} ${counts[t] ?? 'missing'} of ${n}`).join(', ')}`;

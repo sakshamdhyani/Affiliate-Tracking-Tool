@@ -99,7 +99,7 @@ and put the connection strings in `.env` (`DATABASE_URL`, optionally `TEST_DATAB
 | `BACKUP_S3_ENDPOINT` / `_BUCKET` / `_REGION` / `_KEY_ID` / `_SECRET` | — | S3-compatible storage for the nightly backup |
 | `BACKUP_DIR` | — | A local folder instead of S3 (for trying it out; not off the server) |
 | `BACKUP_CHECK_DATABASE_URL` | — | Scratch database for the weekly restore check; the name must end in `_restore` and it is **wiped** each time |
-| `PG_BIN_DIR` | — | Folder of `pg_dump` / `pg_restore` if they are not on the PATH |
+| `PG_BIN_DIR` | — | Folder of `pg_dump` / `pg_restore`. If unset, the tools matching the database's major version are used when found (Homebrew, `/usr/lib/postgresql/N/bin`), else the PATH |
 | `PUBLIC_SCHEME` / `PUBLIC_PORT` | https / — | Used to build the tracking links shown in the panel (locally: `http` and `3001`) |
 
 ## Team, alerts and page monitoring
