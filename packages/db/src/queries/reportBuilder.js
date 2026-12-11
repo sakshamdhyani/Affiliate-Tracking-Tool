@@ -1,7 +1,7 @@
 // Report builder (release plan v0.4). A report reads the hourly summaries when they hold every
 // grouping and filter field; otherwise raw clicks joined to conversions (kept for 2 months).
 // Money is in INR. Conversions count in their click's hour, or on their own date with basis "conversion".
-import { ALL_COUNTS, CONVERSION_COUNTS, CONVERSION_COST, CONVERSION_SUMS, IN_RANGE, TZ, oldestRawDay, timeZoneLiteral } from './stats.js';
+import { ALL_COUNTS, CONVERSION_COUNTS, CONVERSION_COST, CONVERSION_SUMS, IN_RANGE, TZ, oldestRawDay, rollupDailyTo, timeZoneLiteral } from './stats.js';
 import { trafficFilter } from '../scope.js';
 
 // A date, not to_char(): much cheaper over millions of rows, and its text form is still YYYY-MM-DD.
@@ -22,6 +22,7 @@ const inSummary = (f) => f === 'day' || f === 'hour' || SUMMARY_FIELDS.includes(
 
 /** SQL of a field on one of the three inputs: 'stats', 'click' or 'conversion'. */
 export function column(field, input, basis, tz = TZ) {
+  if (input === 'daily') return field === 'day' ? 's.day' : `s.${field}`; // stats_daily: whole days only
   const time = { stats: 's.bucket', click: 'k.created_at', conversion: basis === 'conversion' ? 'v.created_at' : 'v.click_bucket' }[input];
   if (field === 'day') return LOCAL_DAY(time, tz);
   if (field === 'hour') return `to_char(${time} AT TIME ZONE ${tz}, 'HH24')`;
@@ -32,7 +33,8 @@ export function column(field, input, basis, tz = TZ) {
 }
 
 /**
- * @param {object} def { from, to, group_by: [], filters: [{field, values}], date_basis: 'click'|'conversion', source: 'auto'|'raw' }
+ * @param {object} def { from, to, group_by: [], filters: [{field, values}], date_basis: 'click'|'conversion', source: 'auto'|'raw',
+ *   daily_to?: last day to read from stats_daily (set by query(), see rollupDailyTo) }
  * @returns {{sql:string, params:any[], groups:string[], source:'summary'|'raw'|'conversions'}}
  *   one row per group: g0, g1, g2 (the key), n0, n1, n2 (its name) and every counter.
  */
@@ -68,9 +70,21 @@ export function buildReport(scope, def, tz = TZ) {
     inner = conversionInput;
   } else if (def.source !== 'raw' && fields.every(inSummary)) {
     source = 'summary';
-    inner = `
-      SELECT ${list([...select('stats'), ...ALL_COUNTS.map((c) => `s.${c}`)])}
-        FROM stats_hourly s WHERE ${between('s.bucket')}${filterSql('stats')}${scopeSql('s')}`;
+    const counts = ALL_COUNTS.map((c) => `s.${c}`);
+    const hourly = (extra) => `
+      SELECT ${list([...select('stats'), ...counts])}
+        FROM stats_hourly s WHERE ${extra}${filterSql('stats')}${scopeSql('s')}`;
+    const dailyTo = fields.includes('hour') ? null : def.daily_to;
+    if (dailyTo && !/^\d{4}-\d{2}-\d{2}$/.test(dailyTo)) throw new Error('daily_to must be a day');
+    if (dailyTo) {
+      // Rolled-up days from stats_daily, the days after them from the hourly rows.
+      inner = `
+      SELECT ${list([...select('daily'), ...counts])}
+        FROM stats_daily s WHERE s.day >= $1::date AND s.day <= DATE '${dailyTo}'${filterSql('daily')}${scopeSql('s')}
+      UNION ALL ${hourly(`s.bucket >= (DATE '${dailyTo}' + 1)::timestamp AT TIME ZONE ${tz} AND s.bucket < ($2::date + 1)::timestamp AT TIME ZONE ${tz}`)}`;
+    } else {
+      inner = hourly(between('s.bucket'));
+    }
   } else {
     source = 'raw';
     inner = `
@@ -146,6 +160,13 @@ async function clampToRetention(db, scope, def) {
   return def.from < oldest ? { def: { ...def, from: oldest }, limitedFrom: oldest } : { def, limitedFrom: null };
 }
 
+/** Adds `daily_to` when part of the range may be read from the daily roll-up (`rollup: 'off'` forbids it). */
+async function planRollup(db, def) {
+  if (def.rollup === 'off' || def.source === 'raw' || def.date_basis === 'conversion') return { def };
+  const daily_to = await rollupDailyTo(db, def);
+  return { def: daily_to ? { ...def, daily_to } : def };
+}
+
 export const MAX_ROWS = 5000;
 
 // Money has 4 decimals; rounding removes the noise of adding floating-point numbers.
@@ -153,7 +174,10 @@ const sumRows = (rows) =>
   Object.fromEntries(ALL_COUNTS.map((c) => [c, Math.round(rows.reduce((sum, r) => sum + r[c], 0) * 10_000) / 10_000]));
 
 export async function query(db, scope, definition) {
-  const { def, limitedFrom } = await clampToRetention(db, scope, definition);
+  const clamped = await clampToRetention(db, scope, definition);
+  const { limitedFrom } = clamped;
+  const rolled = await planRollup(db, clamped.def);
+  const def = rolled.def;
   const tz = await timeZoneLiteral(db);
   const { sql, params, groups, source } = buildReport(scope, def, tz);
   const { rows } = await db.query(`${sql} LIMIT ${MAX_ROWS + 1}`, params);
@@ -168,6 +192,7 @@ export async function query(db, scope, definition) {
   return {
     source,
     limited_from: limitedFrom,
+    rollup_to: source === 'summary' && !groups.includes('hour') ? def.daily_to ?? null : null,
     group_by: groups,
     items: rows.slice(0, MAX_ROWS).map((r) => toItem(groups, r)),
     truncated,
@@ -180,7 +205,7 @@ export async function query(db, scope, definition) {
  * `write` is awaited, which lets a slow download pause the reading.
  */
 export async function stream(pool, scope, definition, write, { batch = 2000 } = {}) {
-  const { def } = await clampToRetention(pool, scope, definition);
+  const { def } = await planRollup(pool, (await clampToRetention(pool, scope, definition)).def);
   const { sql, params, groups } = buildReport(scope, def, await timeZoneLiteral(pool));
   const client = await pool.connect();
   try {

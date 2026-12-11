@@ -213,3 +213,112 @@ export async function maintainPartitions(db, { now = new Date() } = {}) {
   return rows;
 }
 
+
+// ── Daily roll-up (release v1.2) ────────────────────────────────────────────
+
+const ROLLUP_CHUNK_DAYS = 31;
+const DAILY_COLUMNS = `day, ${KEY_LIST}, ${ALL_COUNTS.join(', ')}`;
+
+/** Day rows rebuilt from the hourly rows of the days `from` … `to` (YYYY-MM-DD, reporting time zone). */
+async function rollDays(client, tz, from, to) {
+  await client.query('DELETE FROM stats_daily WHERE day >= $1::date AND day <= $2::date', [from, to]);
+  const { rowCount } = await client.query(
+    `INSERT INTO stats_daily (${DAILY_COLUMNS})
+     SELECT (bucket AT TIME ZONE ${tz})::date, ${KEY_LIST}, ${ALL_COUNTS.map((c) => `sum(${c})`).join(', ')}
+       FROM stats_hourly WHERE ${IN_RANGE('bucket', tz)}
+      GROUP BY 1, ${STATS_KEYS.map((_, i) => i + 2).join(', ')}`,
+    [from, to],
+  );
+  return rowCount;
+}
+
+/**
+ * Brings stats_daily up to date: rebuilds days marked dirty and rolls up the days that have closed
+ * (everything before today − 2). One repeatable-read transaction: it sees a write and that write's
+ * dirty mark together or neither, so a mark is only removed together with the data it stands for.
+ * @returns {Promise<{days:number, rows:number, rebuilt:boolean, skipped?:boolean}>}
+ */
+export async function rollup(db, { now = new Date() } = {}) {
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ');
+    const { rows } = await client.query(
+      `SELECT tz, through::text, report_tz() AS current_tz,
+              ((($1::timestamptz AT TIME ZONE report_tz())::date) - 2)::text AS new_through
+         FROM stats_rollup_state FOR UPDATE`,
+      [now],
+    );
+    const st = rows[0];
+    const tz = client.escapeLiteral(st.current_tz);
+    let through = st.through;
+    let rebuilt = false;
+    if (through && st.tz !== st.current_tz) { // other time zone: every day boundary moved
+      await client.query('DELETE FROM stats_daily');
+      through = null;
+      rebuilt = true;
+    }
+    if (!through) {
+      through = (await client.query(`SELECT (min(bucket) AT TIME ZONE ${tz})::date::text AS d FROM stats_hourly`)).rows[0].d ?? st.new_through;
+    }
+    let days = 0;
+    let count = 0;
+    // Marked days that were already rolled up (the rest of them are covered by the forward pass).
+    const dirty = through > st.new_through ? [] : (
+      await client.query('SELECT day::text FROM stats_dirty_days WHERE day < $1::date ORDER BY day', [through])
+    ).rows.map((r) => r.day);
+    for (const day of dirty) { count += await rollDays(client, tz, day, day); days += 1; }
+    // Newly closed days, a month at a time.
+    for (let from = through; from < st.new_through;) {
+      const { rows: next } = await client.query('SELECT LEAST(($1::date + $2::int - 1), ($3::date - 1))::text AS to_day', [from, ROLLUP_CHUNK_DAYS, st.new_through]);
+      const to = next[0].to_day;
+      count += await rollDays(client, tz, from, to);
+      days += (await client.query('SELECT ($2::date - $1::date + 1)::int AS n', [from, to])).rows[0].n;
+      from = (await client.query('SELECT ($1::date + 1)::text AS d', [to])).rows[0].d;
+    }
+    await client.query('DELETE FROM stats_dirty_days'); // only the marks this snapshot could see
+    // A rebuild sets `through` exactly (the old one belongs to the old time zone).
+    await client.query('UPDATE stats_rollup_state SET tz = $1, through = CASE WHEN $3 THEN $2::date ELSE GREATEST($2::date, COALESCE(through, $2::date)) END', [st.current_tz, st.new_through, rebuilt]);
+    await client.query('COMMIT');
+    return { days, rows: count, rebuilt };
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    if (err.code === '40001') return { days: 0, rows: 0, rebuilt: false, skipped: true }; // a write touched a mark: next run
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * Last day of [from, to] that a report may read from stats_daily, or null. Only rolled-up days
+ * qualify, and never a marked one: from the first marked day on, the hourly rows are read.
+ */
+export async function rollupDailyTo(db, { from, to }) {
+  const { rows } = await db.query(
+    `SELECT LEAST($2::date, s.through - 1,
+                  COALESCE((SELECT min(day) FROM stats_dirty_days WHERE day >= $1::date) - 1, 'infinity'::date))::text AS daily_to
+       FROM stats_rollup_state s
+      WHERE s.through IS NOT NULL AND s.tz = report_tz()`,
+    [from, to],
+  );
+  const last = rows[0]?.daily_to;
+  return last && last >= from ? last : null;
+}
+
+/** Rolled-up days (the last 60) whose numbers differ from the hourly rows; marked days are skipped. */
+export async function rollupDifferences(db) {
+  const { rows } = await db.query(
+    `WITH span AS (SELECT through - 60 AS first, through - 1 AS last FROM stats_rollup_state WHERE through IS NOT NULL AND tz = report_tz())
+     SELECT day::text, ${ALL_COUNTS.map((c) => `sum(${c})::float AS ${c}`).join(', ')}
+       FROM (
+         SELECT day, ${ALL_COUNTS.join(', ')} FROM stats_daily, span WHERE day BETWEEN span.first AND span.last
+         UNION ALL
+         SELECT (bucket AT TIME ZONE ${TZ})::date, ${ALL_COUNTS.map((c) => `-${c}`).join(', ')}
+           FROM stats_hourly, span
+          WHERE bucket >= span.first::timestamp AT TIME ZONE ${TZ} AND bucket < (span.last + 1)::timestamp AT TIME ZONE ${TZ}
+       ) x
+      WHERE day NOT IN (SELECT day FROM stats_dirty_days)
+      GROUP BY day HAVING ${ALL_COUNTS.map((c) => `sum(${c}) <> 0`).join(' OR ')} ORDER BY day LIMIT 100`,
+  );
+  return rows;
+}

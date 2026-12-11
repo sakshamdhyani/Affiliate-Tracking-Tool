@@ -1,6 +1,6 @@
 # Project status
 
-_Last updated: 2026-12-12 — v1.1 partly done (what needs no real traffic); v1.0 not verified against Facebook; full test suite green on the Mac (227 passed, 3 skipped)._
+_Last updated: 2026-12-12 — v1.2 daily roll-up built (report times still to be measured); v1.1 partly done (what needs no real traffic); v1.0 not verified against Facebook; full test suite green on the Mac (227 passed, 3 skipped)._
 
 ## Source documents
 
@@ -14,7 +14,27 @@ https://claude.ai/artifact/VrGatXc6tfzCN4j75eWSMc. If they change, update the co
 
 Working rule: **follow the release plan exactly, one release at a time. Do not add features from later releases.**
 
-## Where we are: v1.1 "Polish" — partly done, **not complete**
+## Where we are: v1.2 "Daily roll-up" (built; speed not yet measured here)
+
+Chosen by the owner on 2026-12-12 from the backlog; its plan is the last section of [`release-plan.md`](release-plan.md).
+`npm test` 237 passed, 3 skipped (T-1201 … T-1207 in `tests/api/rollup.test.js`); migration 0008 up → down → up works.
+
+| Area | State |
+| --- | --- |
+| Migration `0008_daily_rollup` | `stats_daily`, `stats_rollup_state`, `stats_dirty_days`, triggers that mark a day when an hourly row older than 48 h changes |
+| `packages/db` | `stats.rollup` (job), `rollupDailyTo` (what a report may read), `rollupDifferences` (check); the report builder reads `stats_daily` for rolled-up days and `stats_hourly` for the rest; `rollup_to` in the result |
+| Worker | job every 15 minutes; the nightly summary check also compares the roll-up |
+| Benchmark | `tests/load/report-bench.mjs` (scratch `_bench` database, generated clicks, roll-up off vs on) |
+
+Design points: today and the two days before are always hourly; a marked (changed) day and everything after it is read from
+the hourly rows until the job rebuilds it, so reports are exact at all times; a changed reporting time zone makes the job rebuild.
+Reports by hour or by a raw-click field (browser, OS …) do not use the roll-up. Found by T-1205: after a time-zone change `through`
+must be set exactly, not with GREATEST (fixed).
+
+**Not yet done:** the report times on 3,000,000 generated clicks (run `node tests/load/report-bench.mjs` on a `_bench` database)
+and the plan's "slowest 30-day report under 2 s" check. The raw-click reports (browser, OS) are not helped by this release.
+
+## Earlier: v1.1 "Polish" — partly done, **not complete**
 
 The owner chose (2026-12-11) to do now what needs no real traffic, and to test everything on the Mac at the end.
 

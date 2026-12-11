@@ -1079,3 +1079,46 @@ These are out of scope for the 14 weeks and wait in the backlog, highest expecte
 | Daily roll-up table / ClickHouse | Only if reports over long ranges become slow | 1–2 weeks |
 | Second server for failover | If downtime becomes too costly | 1 sprint + server cost |
 | KClient-style JS snippet | Tracking pages hosted on other servers | 1 week |
+
+## v1.2 — Daily roll-up (from the backlog; planned 2026-12-12, owner chose it)
+
+### Goal
+
+Reports over long date ranges stay fast as traffic grows, by reading one row per day instead of one per hour.
+Numbers do not change: a report from the roll-up equals the same report from the hourly summaries.
+
+### Scope
+
+**In:** a `stats_daily` table (the hourly summary's fields, one row per local day); a worker job that builds it; reports
+read it for whole days that are already rolled up; a check that compares it with the hourly summaries.
+
+**Not in:** new report fields (browser, OS and the other raw-click fields still read raw clicks), ClickHouse, changes to the
+dashboard (it only reads today and yesterday), changing the hourly summaries.
+
+### Technical design
+
+- `stats_daily` has the same dimensions and counters as `stats_hourly` with `day date` (in the reporting time zone) in place of `bucket`.
+- Days before `through` (= today − 2, reporting time zone) are rolled up; today and the two days before it are always read from `stats_hourly`. `stats_rollup_state` holds `through` and the time zone the table was built for.
+- A write to an hourly row older than 48 hours (a late sale, a Facebook cost update, `stats:rebuild`) marks its day in `stats_dirty_days` (database trigger, same transaction). A report never reads a marked day from the roll-up: it reads the marked day and everything after it from the hourly summaries, so numbers are exact before the job runs.
+- The worker job (every 15 minutes) rebuilds marked days and the newly closed days in one repeatable-read transaction, so a mark is only removed together with the writes it stands for. If the reporting time zone changed, the table is rebuilt.
+- Reports that group or filter by `hour`, or by a raw-click field, are unchanged.
+
+### Acceptance criteria
+
+- A report over a range that includes rolled-up days equals the same report forced onto the hourly summaries (all counters and money), including after a late conversion and after a time-zone change.
+- A late conversion shows in a report immediately, before the job runs.
+- The check finds a rolled-up day that was edited by hand.
+- Report times on the generated clicks are measured before and after and written in `docs/STATUS.md`; the plan's target (slowest 30-day report under 2 s) is reported as met or not met, not assumed.
+
+### Test cases
+
+| ID | Case |
+| --- | --- |
+| T-1201 | Roll-up rows equal the hourly summaries day by day (counts and money) |
+| T-1202 | A report over rolled-up days equals the hourly report, for several groupings and filters; the result says it used the roll-up |
+| T-1203 | A late conversion on a rolled-up day is in the next report at once, and in the roll-up after the job |
+| T-1204 | Today and the two days before it are never read from the roll-up |
+| T-1205 | Changing the reporting time zone rebuilds the roll-up |
+| T-1206 | A report grouped by hour or by a raw-click field does not use the roll-up |
+| T-1207 | The check reports a rolled-up day that differs from the hourly summaries |
+| T-1208 | Migration 0008 up → down → up |

@@ -1,7 +1,7 @@
 import { Worker } from 'bullmq';
 import { loadConfig } from '@tracker/config';
 import { outboundFetch, sendOnce } from '@tracker/core';
-import { createAlerter, createPool, importAll, settings } from '@tracker/db';
+import { createAlerter, createPool, importAll, settings, stats } from '@tracker/db';
 import {
   OUT_QUEUE, QUEUE_ALERT_LENGTH, backoffStrategy, createOutQueue, createRedis, createRedisBus, createRedisClickCache, createRedisKv,
   createRedisList, drainClicks,
@@ -67,6 +67,7 @@ const stop = [
     await maintain(pool);
     await checkSummaries(pool, { tz: cfg.REPORT_TZ });
   }, cfg.REPORT_TZ)),
+  every(15 * 60_000, 'rollup', () => stats.rollup(pool)), // daily roll-up for fast long reports (v1.2)
   every(10 * 60_000, 'domains', async () => {
     await checkDomains(pool, { serverIp: cfg.SERVER_IP });
     await alertDomainErrors({ pool, alert });

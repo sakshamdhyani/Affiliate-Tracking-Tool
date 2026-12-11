@@ -17,7 +17,10 @@ export async function checkSummaries(pool, { tz = 'Asia/Kolkata', now = new Date
   const day = localParts(new Date(now.getTime() - 24 * 3_600_000), tz).date;
   const diff = await stats.differences(pool, { from: day, to: day });
   if (diff.length) log.error(`[summaries] ${day}: ${diff.length} summary rows differ from raw data; run: npm run stats:rebuild -- ${day}`);
-  return { day, differences: diff.length };
+  // v1.2: the daily roll-up must equal the hourly summaries; a difference means a bug, so it is only reported.
+  const rolled = await stats.rollupDifferences(pool);
+  if (rolled.length) log.error(`[summaries] daily roll-up differs from the hourly rows on ${rolled.length} day(s), first ${rolled[0].day}; run: npm run stats:rebuild -- ${rolled[0].day}`);
+  return { day, differences: diff.length, rollup_differences: rolled.length };
 }
 
 export async function rebuildCapCounters(pool, kv, { now = new Date() } = {}) {

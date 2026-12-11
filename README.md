@@ -7,7 +7,7 @@ conversions from the CRM and shows everything in an admin panel.
 
 v0.5 — Team: admins, media buyers and affiliates have their own logins and the API gives each only their own data. Affiliates get a portal (overview, stats, conversions, links, their own postback). Also: audit log, Telegram alerts and page monitoring that can turn a broken flow off.
 
-v0.4 — Ready for full traffic: clicks served from memory and queued in Redis, a worker that writes them in batches, a report builder and dashboard on hourly summaries, many domains with on-demand SSL, daily conversion caps, exchange rates to INR (typed in by hand), 2-month raw click retention. Flows, filters, landings, bots and the simulator come from v0.3; geo needs the optional GeoLite2 files (`GEOIP_CITY_PATH`, `GEOIP_ASN_PATH`).
+v0.4 — Ready for full traffic: clicks served from memory and queued in Redis, a worker that writes them in batches, a report builder and dashboard on hourly summaries (and, for long date ranges, a daily roll-up the worker keeps up to date, v1.2), many domains with on-demand SSL, daily conversion caps, exchange rates to INR (typed in by hand), 2-month raw click retention. Flows, filters, landings, bots and the simulator come from v0.3; geo needs the optional GeoLite2 files (`GEOIP_CITY_PATH`, `GEOIP_ASN_PATH`).
 
 v0.2 — Affiliate-ready, on top of v0.1 (tracking link → page or redirect with a real `subid`, CRM
 postback → lead/sale): sources (affiliates) with parameter mapping, the affiliate's click ID saved on every click,
