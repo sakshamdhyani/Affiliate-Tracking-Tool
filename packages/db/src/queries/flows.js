@@ -8,7 +8,8 @@ async function withTargets(db, flows) {
   const { rows } = await db.query(
     `SELECT t.id, t.flow_id, t.weight,
             CASE WHEN l.id IS NULL THEN NULL ELSE jsonb_build_object('id', l.id, 'name', l.name, 'type', l.type, 'url', l.url, 'folder', l.folder) END AS landing,
-            CASE WHEN o.id IS NULL THEN NULL ELSE jsonb_build_object('id', o.id, 'name', o.name, 'type', o.type, 'url', o.url, 'folder', o.folder) END AS offer
+            CASE WHEN o.id IS NULL THEN NULL ELSE jsonb_build_object('id', o.id, 'name', o.name, 'type', o.type, 'url', o.url, 'folder', o.folder,
+                    'cap_daily', o.cap_daily, 'cap_timezone', o.cap_timezone, 'alt_offer_id', o.alt_offer_id) END AS offer
        FROM flow_targets t
        LEFT JOIN landings l ON l.id = t.landing_id
        LEFT JOIN offers o ON o.id = t.offer_id
@@ -26,6 +27,14 @@ export async function listForCampaign(db, campaignId) {
     `SELECT ${FLOW_COLS} FROM flows WHERE campaign_id = $1
       ORDER BY CASE type WHEN 'forced' THEN 0 WHEN 'regular' THEN 1 ELSE 2 END, position, id`,
     [campaignId],
+  );
+  return withTargets(db, rows);
+}
+
+/** Every flow with its targets, in routing order (for the click server's snapshot). */
+export async function listAll(db) {
+  const { rows } = await db.query(
+    `SELECT ${FLOW_COLS} FROM flows ORDER BY CASE type WHEN 'forced' THEN 0 WHEN 'regular' THEN 1 ELSE 2 END, position, id`,
   );
   return withTargets(db, rows);
 }

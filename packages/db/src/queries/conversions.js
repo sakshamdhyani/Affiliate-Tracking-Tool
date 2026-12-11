@@ -20,14 +20,17 @@ export async function insertIfAbsent(client, c) {
     `INSERT INTO conversions
        (subid, tid, status, revenue, revenue_currency, campaign_id, offer_id, source_id, external_id,
         sub_id_1, sub_id_2, sub_id_3, sub_id_4, sub_id_5,
-        payout, payout_currency, payout_model, payable, payout_rule_id, country)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
+        payout, payout_currency, payout_model, payable, payout_rule_id, country,
+        flow_id, landing_id, device_type, click_bucket)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20,
+             $21, $22, $23, stats_bucket($24::timestamptz))
      ON CONFLICT (subid, tid) DO NOTHING
      RETURNING id, status, revenue, revenue_currency, payout, payout_currency, payout_model, payable, created_at, updated_at`,
     [
       c.subid, c.tid, c.status, c.revenue, c.revenueCurrency, c.campaignId, c.offerId, c.sourceId, c.externalId,
       c.sub1, c.sub2, c.sub3, c.sub4, c.sub5,
       c.payout, c.payoutCurrency, c.payoutModel, c.payable, c.payoutRuleId, c.country,
+      c.flowId, c.landingId, c.deviceType, c.clickAt,
     ],
   );
   return rows[0] ?? null;
@@ -74,6 +77,7 @@ export async function history(db, conversionId) {
 
 const LIST_COLS = `v.id, v.subid, v.tid, v.status, v.revenue::float AS revenue, v.revenue_currency,
   v.payout::float AS payout, v.payout_currency, v.payout_model, v.payable, v.external_id,
+  v.revenue_inr::float AS revenue_inr, v.payout_inr::float AS payout_inr, v.fx_rate::float AS fx_rate,
   v.campaign_id, c.name AS campaign_name, v.source_id, s.name AS source_name, v.offer_id,
   v.created_at, v.updated_at`;
 

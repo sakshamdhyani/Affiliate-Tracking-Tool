@@ -4,8 +4,8 @@ import { createClient } from 'redis';
 import { RedisStore } from 'connect-redis';
 import { loadConfig, ROOT_DIR } from '@tracker/config';
 import { openGeo } from '@tracker/core';
-import { createPool } from '@tracker/db';
-import { createOutQueue, createRedis, createRedisKv } from '@tracker/queue';
+import { createPool, settings } from '@tracker/db';
+import { createOutQueue, createRedis, createRedisBus, createRedisKv, createRedisList } from '@tracker/queue';
 import { createApiApp } from './app.js';
 
 const cfg = loadConfig();
@@ -24,6 +24,9 @@ const geo = await openGeo({ cityPath: cfg.GEOIP_CITY_PATH, asnPath: cfg.GEOIP_AS
 
 const store = new RedisStore({ client: redis, prefix: 'trk:sess:', ttl: 7 * 24 * 60 * 60 });
 
+// Hourly summaries are bucketed in the reporting time zone of .env.
+await settings.set(pool, 'report_timezone', cfg.REPORT_TZ);
+
 const panelDir = path.join(ROOT_DIR, 'apps/panel/dist');
 const app = createApiApp({
   pool,
@@ -31,6 +34,8 @@ const app = createApiApp({
   store,
   queue,
   kv: createRedisKv(kvRedis),
+  bus: createRedisBus({ publisher: kvRedis }),
+  clickQueue: { clicks: createRedisList(kvRedis, 'q:clicks'), lp: createRedisList(kvRedis, 'q:lp') },
   geo,
   panelDir: fs.existsSync(path.join(panelDir, 'index.html')) ? panelDir : undefined,
 });

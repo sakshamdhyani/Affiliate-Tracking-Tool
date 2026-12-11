@@ -13,6 +13,7 @@
 import http from 'node:http';
 import { loadConfig } from '@tracker/config';
 import { createPool, campaigns, domains, offers, payoutRules, settings, sources } from '@tracker/db';
+import { announceChange, rowsWhenWritten } from './smoke-lib.mjs';
 
 function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
@@ -84,10 +85,12 @@ try {
     const offer = await offers.create(pool, { name: 'Smoke v0.2 offer', type: 'redirect', url: 'https://example.com/?s={subid}&e={external_id}' });
     await campaigns.create(pool, { name: 'Smoke v0.2', domainId: d.id, alias, offerId: offer.id, sourceId: source.id, mapping: [] });
   }
+  await announceChange(cfg);
   const key = await settings.get(pool, 'postback_key');
   const clickWith = async (clickId) => {
+    const since = new Date(Date.now() - 1000);
     const res = await get(`/${alias}?click_id=${clickId}&placement=reels`);
-    const { rows } = await pool.query(`SELECT subid, external_id, extra_params FROM clicks WHERE external_id = $1 ORDER BY created_at DESC LIMIT 1`, [clickId]);
+    const rows = await rowsWhenWritten(pool, `SELECT subid, external_id, extra_params FROM clicks WHERE external_id = $1 AND created_at >= $2 ORDER BY created_at DESC LIMIT 1`, [clickId, since]);
     return { res, click: rows[0] };
   };
   const pb = (subid, status) => get(`/${key}/postback?${new URLSearchParams({ subid, status })}`);

@@ -31,3 +31,17 @@ export function qs(params) {
   const s = p.toString();
   return s ? `?${s}` : '';
 }
+
+/** POSTs `body` and saves the answer as a file (CSV export). */
+export async function download(path, body, filename) {
+  const res = await fetch(`/api${path}`, {
+    method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new ApiError(res.status, (await res.json().catch(() => null))?.error ?? `Request failed (${res.status})`);
+  const url = URL.createObjectURL(await res.blob());
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+}

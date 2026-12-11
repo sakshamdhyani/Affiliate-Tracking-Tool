@@ -1,6 +1,6 @@
 // End-to-end smoke test for v0.1 (release plan: "one click, one postback, check logs").
 //
-// Makes a REAL click against a running click server, sends a lead and a sale postback,
+// Needs the click server AND the worker running. Makes a REAL click against the click server, sends a lead and a sale postback,
 // then checks the database and the postback log.
 //
 //   npm run smoke -- --host track.example.com --alias smoke
@@ -19,6 +19,7 @@ import https from 'node:https';
 import crypto from 'node:crypto';
 import { loadConfig } from '@tracker/config';
 import { createPool, campaigns, domains, offers, settings } from '@tracker/db';
+import { announceChange, rowsWhenWritten } from './smoke-lib.mjs';
 
 function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
@@ -87,6 +88,7 @@ try {
       await campaigns.create(pool, { name: 'Smoke test', domainId: d.id, alias, offerId: offer.id });
       console.log(`Created campaign "${alias}" on ${host}.`);
     }
+    await announceChange(cfg);
   }
 
   const token = crypto.randomBytes(6).toString('hex');
@@ -97,7 +99,8 @@ try {
   check('click answers 200/302', click.status === 200 || click.status === 302, `status ${click.status}`);
   check('click answers in under 100 ms', click.ms < 100, `${click.ms.toFixed(1)} ms (first request may be slower: run again)`);
 
-  const { rows: clickRows } = await pool.query(
+  const clickRows = await rowsWhenWritten(
+    pool,
     `SELECT subid, campaign_id FROM clicks WHERE params->>'smoke' = $1 ORDER BY created_at DESC`,
     [token],
   );

@@ -84,3 +84,10 @@ export async function loadForRouting(db, { host, alias, id }) {
   if (!rows[0]) return null;
   return { ...rows[0], flows: await flows.listForCampaign(db, rows[0].id) };
 }
+
+/** All campaigns with their flows, for the click server's snapshot. */
+export async function loadAllForRouting(db) {
+  const { rows } = await db.query(ROUTING_SELECT);
+  const all = await flows.listAll(db);
+  return rows.map((c) => ({ ...c, flows: all.filter((f) => f.campaign_id === c.id) }));
+}

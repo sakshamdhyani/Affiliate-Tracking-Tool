@@ -12,5 +12,7 @@ export { parseCsv, parseConversionCsv } from './csv.js';
 export { clickFields } from './context.js';
 export { parseDevice, parseLanguage, openGeo, noGeo, createBotChecker, inRange, parseIp, parseRange, enrichRequest } from './enrich/index.js';
 export { createMemoryKv } from './kv.js';
+export { inspectDomain } from './domainCheck.js';
+export { MAX_CAP_HOPS, capKey, countCapConversion, setCapCounter, isCapped, resolveCap } from './caps.js';
 export { FILTER_TYPES, evaluateFilter, matchFlow, compareVersions, localParts, periodEnd, limitKey } from './filters.js';
 export { MAX_HOPS, chooseFlow, pickWeighted, pickTargets, decideRoute, commitRoute, visitorHashOf } from './routing.js';

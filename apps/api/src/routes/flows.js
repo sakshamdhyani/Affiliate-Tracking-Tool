@@ -1,9 +1,7 @@
 // Flows of a campaign, reorder, and the traffic simulator (release plan v0.3).
 import express from 'express';
 import { z } from 'zod';
-import {
-  FILTER_TYPES, createBotChecker, createMemoryKv, decideRoute, enrichRequest, mapParams, mergeMappings, noGeo, visitorHashOf,
-} from '@tracker/core';
+import { FILTER_TYPES, createBotChecker, createMemoryKv, decideRoute, enrichRequest, mapParams, mergeMappings, noGeo, visitorHashOf, resolveCap } from '@tracker/core';
 import { bots, campaigns, flows, landings, offers } from '@tracker/db';
 import { HttpError, notFound, parse, parseId } from '../lib/http.js';
 import { urlTemplate } from '../lib/schemas.js';
@@ -181,6 +179,7 @@ export function flowsRouter({ pool, kv = createMemoryKv(), geo = noGeo }) {
       campaign,
       loadCampaign: (cid) => campaigns.loadForRouting(pool, { id: cid }),
       visitor, kv, visitorHash: visitorHashOf(s.ip, s.user_agent), now,
+      resolveOffer: (offer) => resolveCap(offer, { getOffer: (oid) => offers.get(pool, oid), kv, now }),
     });
     const named = (x) => (x ? { id: x.id, name: x.name, type: x.type } : null);
     res.json({

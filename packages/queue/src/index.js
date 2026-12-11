@@ -73,3 +73,29 @@ export function createRedisKv(redis) {
     },
   };
 }
+
+/** For the click path: fails at once when Redis is away (so the caller can fall back) instead of waiting. */
+export function createFastRedis(url) {
+  return new IORedis(url, { enableOfflineQueue: false, maxRetriesPerRequest: 1, commandTimeout: 1000 });
+}
+
+/** A key-value store that never fails a click: with Redis away, visitors count as new and caps as free. */
+export function failSafeKv(kv, log = console) {
+  const fallback = { exists: false, setNx: true, get: null, set: undefined, incr: 0, count: 0 };
+  return Object.fromEntries(
+    Object.entries(fallback).map(([name, value]) => [
+      name,
+      async (...args) => {
+        try {
+          return await kv[name](...args);
+        } catch (err) {
+          log.error(`[kv] ${name} failed: ${err.message}`);
+          return value;
+        }
+      },
+    ]),
+  );
+}
+
+export * from './clicks.js';
+export * from './bus.js';

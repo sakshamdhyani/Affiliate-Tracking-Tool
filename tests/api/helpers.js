@@ -78,7 +78,7 @@ export async function createTestEnv({ loginMaxAttempts = 100 } = {}) {
       await pool.query(
         `TRUNCATE clicks, conversions, conversion_history, postback_in_log, postback_out_log, campaign_postbacks,
                  payout_rules, flows, flow_targets, campaigns, sources, offers, landings, bot_ips, bot_user_agents,
-                 domains, users RESTART IDENTITY CASCADE`,
+                 domains, users, stats_hourly, saved_reports, currency_rates RESTART IDENTITY CASCADE`,
       );
       await pool.query(
         `UPDATE conversion_types SET next_statuses = CASE status
@@ -86,6 +86,7 @@ export async function createTestEnv({ loginMaxAttempts = 100 } = {}) {
            WHEN 'rejected' THEN '{sale}'::text[] ELSE '{}'::text[] END`,
       );
       await pool.query(`UPDATE settings SET value = 'true' WHERE key = 'empty_ua_is_bot'`);
+      await pool.query(`UPDATE settings SET value = '2' WHERE key = 'retention_months'`);
       env.kv.clear();
       for (const k of Object.keys(env.geoMap)) delete env.geoMap[k];
       env.queue.jobs.length = 0;

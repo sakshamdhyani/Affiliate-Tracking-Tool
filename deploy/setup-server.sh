@@ -54,6 +54,8 @@ chown -R tracker:tracker /var/tracker
 
 echo "==> Redis: local only, with persistence"
 sed -i 's/^# *bind .*/bind 127.0.0.1 -::1/' /etc/redis/redis.conf || true
+# Queued clicks must survive a restart.
+sed -i 's/^appendonly .*/appendonly yes/; s/^# *appendfsync everysec/appendfsync everysec/' /etc/redis/redis.conf
 systemctl enable --now redis-server
 
 echo "==> PostgreSQL database"

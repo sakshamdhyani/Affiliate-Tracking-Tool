@@ -144,6 +144,9 @@ export function StatusBadge({ status }) {
     created: 'bg-green-100 text-green-800',
     updated: 'bg-blue-100 text-blue-800',
     duplicate: 'bg-slate-200 text-slate-700',
+    'SSL active': 'bg-green-100 text-green-800',
+    'Waiting for DNS': 'bg-amber-100 text-amber-800',
+    Error: 'bg-red-100 text-red-800',
   };
   return (
     <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${colors[status] ?? 'bg-slate-100 text-slate-700'}`}>

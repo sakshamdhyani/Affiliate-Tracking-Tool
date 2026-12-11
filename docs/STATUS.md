@@ -1,6 +1,6 @@
 # Project status
 
-_Last updated: 2026-12-11 — v0.1, v0.2 tagged; v0.3 built and verified locally (see the v0.3 section first)._
+_Last updated: 2026-12-11 — v0.4 built; verified by tests and CI, not yet run by hand (see the v0.4 section first)._
 
 ## Source documents
 
@@ -14,7 +14,40 @@ https://claude.ai/artifact/VrGatXc6tfzCN4j75eWSMc. If they change, update the co
 
 Working rule: **follow the release plan exactly, one release at a time. Do not add features from later releases.**
 
-## Where we are: v0.3 "Smart routing" (built, verified locally; not deployed)
+## Where we are: v0.4 "Ready for full traffic" (code complete; not run by hand, not deployed)
+
+Built on the Windows PC. Verified there with a throwaway PostgreSQL 18 and a stand-in test runner (182 tests, migration
+from v0.3 data, down to empty and up again). CI (Node 22, PostgreSQL 16, Redis 7) runs the real Vitest suite, the Redis
+tests, the panel build and the three smoke scripts against running click, worker and API processes.
+
+| Area | State |
+| --- | --- |
+| Migration `0004_full_traffic` | `stats_hourly` (filled from existing data), `saved_reports`, `currency_rates`, INR columns on conversions, offer cap / default revenue, domain columns, `maintain_partitions()`; database triggers keep INR amounts and conversion summaries |
+| Click path | in-memory configuration snapshot (API publishes `config:changed`; full reload every 5 minutes), `q:clicks` / `q:lp` queues, `c:<subid>` cache for 48 h, direct write when Redis is away |
+| `apps/worker` | click writer, nightly partitions + summary check, domain check every 10 minutes, heartbeat, cap counters at start |
+| API | report query / CSV export / saved reports, dashboard, health, domains, currency rates, `/internal/domain-allowed` |
+| Panel | Dashboard, Reports (replaces Daily report), Domains; offer cap and default revenue; retention and exchange rates in Settings |
+| Deploy | Caddy on-demand SSL, PM2 one click process per core minus one, Redis AOF (all untested) |
+
+### Decisions and assumptions in v0.4 — owner to confirm
+
+- **Owner decisions (2026-12-11):** exchange rates are typed in by hand until a provider is chosen; offer default revenue is an amount plus a currency; server-only checks wait.
+- A rate applies from its date until the next entry. Saving or deleting one converts the conversions it covers again. A currency with no rate counts as 0 in reports and is listed in Settings. An amount without a currency is INR.
+- A full offer with no free alternative is skipped; if the flow has no other offer the visitor gets 404 (`cap_reached`). Rejecting a conversion does not free a cap place.
+- Reports: bot clicks are only in the "Bots" column; unique = unique for the campaign; revenue, EPC and profit use confirmed money; CR = (leads + sales) / unique. Cost, ROI and CPA stay empty until v1.0. The old daily-report API is unchanged.
+- The configuration cache reloads a single campaign on campaign changes, and everything for other changes.
+- The reporting time zone is shown in Settings but set by `REPORT_TZ`; changing it does not re-bucket old summaries.
+- Domain status "Waiting for DNS" also covers a domain whose A record points elsewhere. Without `SERVER_IP` any A record counts.
+
+### Not verified
+
+1. **Nothing was clicked in a browser.** The panel could not be built on the Windows PC; CI only proves it compiles.
+2. T-0401 load test (`tests/load/k6.js`) has not been run.
+3. T-0407 (real certificate) and the Caddyfile, PM2 and Redis settings need a server.
+4. Speed targets (p95 under 50 ms, 30-day report under 2 s) are not measured.
+5. Stopping a real Postgres or Redis under traffic was only simulated.
+
+## Earlier: v0.3 "Smart routing" (built, verified locally; not deployed)
 
 **`npm test` 160/160** (unit + API incl. T-0301 … T-0312), panel builds, migration 0003 up → down → up works on `tracker_test`
 and ran on the dev database (existing campaigns got a default flow + offer target), `npm run smoke:v03` passes through real
@@ -100,8 +133,11 @@ On the Windows PC, Windows Application Control blocks the native file `@rolldown
 
 ## Next steps
 
-1. Get GeoLite2 files (owner's MaxMind account) and try real country/ISP routing; hand-click the flow editor.
-2. Start **v0.4 — Ready for full traffic**. Take the scope from `docs/release-plan.md` (config cache, click queue and batch writer, partitions and retention, `stats_hourly`, report builder, dashboard, domains with on-demand SSL, conversion caps, currency, load test), plus offer default revenue (owner decision above). Connection type and proxy detection are **not** in v0.4: they are in the after-v1.1 backlog.
+1. On the Mac: `git pull`, `npm install`, `npm run migrate`, start click, API, worker and panel, and click through Dashboard, Reports, Domains, offer caps and exchange rates.
+2. Run the load test (`tests/load/k6.js`) and time a 30-day report with realistic data.
+3. Confirm the v0.4 decisions above, then tag `v0.4.0`.
+4. Get GeoLite2 files (owner's MaxMind account) and try real country/ISP routing; hand-click the flow editor.
+5. Then **v0.5 — Team**.
 
 ## Handy commands
 
@@ -112,8 +148,9 @@ npm run test:api
 npm run build               # panel
 npm run migrate             # / migrate:down
 npm run admin:create -- you@example.com 'a-long-password'   # password arg needed when there is no terminal
-npm run dev:worker          # outgoing postbacks (needs Redis)
+npm run dev:worker          # click writer, outgoing postbacks, scheduled jobs (needs Redis)
 npm run smoke:v02 -- --host track.localhost   # v0.2 end-to-end (click server + worker running)
 npm run smoke:v03 -- --host track.localhost   # v0.3 routing through real Redis (click server running)
 npm run domain:add -- track.localhost
+npm run stats:rebuild -- 2026-12-01 2026-12-07   # recompute summaries from raw data
 ```

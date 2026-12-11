@@ -1,5 +1,6 @@
 import { TRACKING_FIELDS } from '@tracker/core';
 import { pageArgs, pageResult, dateRangeSql } from '../helpers.js';
+import { insertClickRows } from './stats.js';
 
 // What we learn about the visitor (release plan v0.3) and how the click was routed.
 const ENRICH = [
@@ -10,35 +11,52 @@ const ROUTE = ['flow_id', 'landing_id', 'is_unique_campaign', 'is_unique_flow', 
 const BASE = ['subid', 'campaign_id', 'offer_id', 'source_id', 'ip', 'user_agent', 'referrer', 'params', 'extra_params', 'unresolved_params'];
 const COLUMNS = [...BASE, ...ENRICH, ...ROUTE, ...TRACKING_FIELDS];
 
+// A NUL byte or half an emoji would make Postgres refuse the whole batch.
+const clean = (v) => {
+  if (typeof v === 'string') return v.toWellFormed().replaceAll('\u0000', '');
+  if (Array.isArray(v)) return v.map(clean);
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [clean(k), clean(x)]));
+  return v;
+};
+
 /**
- * @param {object} click  { subid, campaignId, offerId, sourceId, ip, userAgent, referrer, params,
+ * The click as a database row (keys are column names). This is also what is queued and cached,
+ * so it reads the same as findBySubid().
+ *
+ * @param {object} click  { subid, createdAt, campaignId, offerId, sourceId, ip, userAgent, referrer, params,
  *                          fields: {external_id, sub_id_1 …}, extra: {…}, unresolved: [],
  *                          visitor: {country, device_type, is_bot …}, flowId, landingId, unique, routeReason }
  */
-export async function insert(db, click) {
-  const values = [
-    click.subid,
-    click.campaignId,
-    click.offerId ?? null,
-    click.sourceId ?? null,
-    click.ip,
-    click.userAgent,
-    click.referrer,
-    JSON.stringify(click.params ?? {}),
-    JSON.stringify(click.extra ?? {}),
-    click.unresolved ?? [],
-    ...ENRICH.map((c) => (c === 'is_bot' ? Boolean(click.visitor?.is_bot) : (click.visitor?.[c] ?? null))),
-    click.flowId ?? null,
-    click.landingId ?? null,
-    click.unique?.is_unique_campaign ?? null,
-    click.unique?.is_unique_flow ?? null,
-    click.unique?.is_unique_global ?? null,
-    click.routeReason ?? null,
-    ...TRACKING_FIELDS.map((f) => click.fields?.[f] || null),
-  ];
-  const marks = values.map((_, i) => `$${i + 1}`).join(', ');
-  await db.query(`INSERT INTO clicks (${COLUMNS.join(', ')}) VALUES (${marks})`, values);
+export function toRow(click) {
+  const row = {
+    subid: click.subid,
+    created_at: (click.createdAt ?? new Date()).toISOString(),
+    campaign_id: click.campaignId,
+    offer_id: click.offerId ?? null,
+    source_id: click.sourceId ?? null,
+    ip: click.ip ?? null,
+    user_agent: click.userAgent ?? null,
+    referrer: click.referrer ?? null,
+    params: click.params ?? {},
+    extra_params: click.extra ?? {},
+    unresolved_params: click.unresolved ?? [],
+    flow_id: click.flowId ?? null,
+    landing_id: click.landingId ?? null,
+    is_unique_campaign: click.unique?.is_unique_campaign ?? null,
+    is_unique_flow: click.unique?.is_unique_flow ?? null,
+    is_unique_global: click.unique?.is_unique_global ?? null,
+    route_reason: click.routeReason ?? null,
+    lp_clicked_at: null,
+  };
+  for (const c of ENRICH) row[c] = c === 'is_bot' ? Boolean(click.visitor?.is_bot) : (click.visitor?.[c] ?? null);
+  for (const f of TRACKING_FIELDS) row[f] = click.fields?.[f] || null;
+  return { ...clean(row), ip_text: click.ip ?? null };
 }
+
+/** Writes queued rows (toRow) and counts them in the hourly summaries. */
+export const insertRows = (db, rows) => insertClickRows(db, [...COLUMNS, 'created_at', 'lp_clicked_at'], rows);
+
+export const insert = (db, click) => insertRows(db, [toRow(click)]);
 
 /** Full click row; `ip_text` is the address as text. */
 export async function findBySubid(db, subid) {
@@ -47,11 +65,6 @@ export async function findBySubid(db, subid) {
     [subid],
   );
   return rows[0] ?? null;
-}
-
-/** Landing → offer: records the LP click and the offer that was shown (only the first LP click keeps its time). */
-export async function markLandingClick(db, subid, offerId) {
-  await db.query(`UPDATE clicks SET lp_clicked_at = COALESCE(lp_clicked_at, now()), offer_id = $2 WHERE subid = $1`, [subid, offerId]);
 }
 
 const LIST_COLS = [

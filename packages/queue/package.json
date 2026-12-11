@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@tracker/core": "*",
+    "@tracker/db": "*",
     "bullmq": "^6.7.13",
     "ioredis": "^6.1.1"
   }

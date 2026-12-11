@@ -9,7 +9,8 @@
   },
   "scripts": {
     "migrate": "node src/migrate.js up",
-    "migrate:down": "node src/migrate.js down"
+    "migrate:down": "node src/migrate.js down",
+    "stats:rebuild": "node src/rebuild-stats.js"
   },
   "dependencies": {
     "@tracker/config": "*",

@@ -3,7 +3,7 @@
 A self-hosted click tracker that replaces Keitaro for our affiliate traffic: it routes clicks, records them, matches
 conversions from the CRM and shows everything in an admin panel.
 
-**Current release: v0.3 — Smart routing.** Every campaign now has flows (forced / regular / default) with filters (geo, ISP, device, OS, browser, language, bot, uniqueness, schedule, click limit, URL parameters …), weight or position rotation, sticky visitors, landings whose `{offer}` link opens the offer, actions (404, text, HTML, send to another campaign), own bot lists and a traffic simulator. Geo needs the optional GeoLite2 files (`GEOIP_CITY_PATH`, `GEOIP_ASN_PATH` in `.env`; free MaxMind account, not bundled); without them country/ISP stay empty.
+**Current release: v0.4 — Ready for full traffic.** Clicks are served from memory and queued in Redis, a worker writes them in batches, and hourly summaries back a report builder (3 groupings, filters, saved reports, CSV export) and a dashboard. Also: many domains with on-demand SSL, daily conversion caps with an alternative offer, exchange rates to INR (typed in by hand), 2-month raw click retention. Flows, filters, landings, bots and the simulator come from v0.3; geo needs the optional GeoLite2 files (`GEOIP_CITY_PATH`, `GEOIP_ASN_PATH`).
 
 v0.2 — Affiliate-ready, on top of v0.1 (tracking link → page or redirect with a real `subid`, CRM
 postback → lead/sale): sources (affiliates) with parameter mapping, the affiliate's click ID saved on every click,
@@ -60,12 +60,12 @@ npm run admin:create -- you@example.com     # prompts for a password (min 10 cha
 npm run domain:add -- track.localhost       # a tracking domain; *.localhost resolves to 127.0.0.1
 ```
 
-Start the processes (one terminal each; the worker is only needed to actually send outgoing postbacks):
+Start the processes (one terminal each; since v0.4 the worker is needed: it writes the clicks to the database):
 
 ```powershell
 npm run dev:click      # http://track.localhost:3001/<alias>
 npm run dev:api        # API on :3002
-npm run dev:worker     # sends outgoing postbacks (needs Redis)
+npm run dev:worker     # click writer, outgoing postbacks, scheduled jobs
 npm run dev:panel      # panel on http://localhost:5173 (proxies /api to :3002)
 ```
 
@@ -147,5 +147,5 @@ partition job arrives in v0.4).
 
 ## Roadmap
 
-v0.1 Walking skeleton (this) → v0.2 Affiliate-ready → v0.3 Smart routing → v0.4 Ready for full traffic → v0.5 Team →
+v0.1 Walking skeleton → v0.2 Affiliate-ready → v0.3 Smart routing → v0.4 Ready for full traffic (this) → v0.5 Team →
 v1.0 Facebook → v1.1 Polish. One release at a time; nothing from a later release is built early.

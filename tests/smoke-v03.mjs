@@ -8,6 +8,7 @@
 import http from 'node:http';
 import { loadConfig } from '@tracker/config';
 import { createPool, domains, offers } from '@tracker/db';
+import { announceChange, rowsWhenWritten } from './smoke-lib.mjs';
 
 const arg = (n, d) => { const i = process.argv.indexOf(`--${n}`); return i === -1 ? d : process.argv[i + 1]; };
 const cfg = loadConfig();
@@ -46,11 +47,12 @@ try {
   await flow('Bots', 'forced', 0, [{ type: 'bot', mode: 'is' }], 'action', { type: '404' });
   await flow('Mobile', 'regular', 0, [{ type: 'device_type', mode: 'is', values: ['mobile'] }, { type: 'click_limit', period: 'day', max: 2 }], 'targets', null, mobile.id);
   await flow('Default', 'default', 0, [], 'targets', null, dflt.id);
+  await announceChange(cfg);
 
   const run = Date.now() % 250;
   const ip = (n) => `10.77.${run}.${n}`;
   check('Googlebot gets a 404', (await get(`/${alias}`, GOOGLEBOT, ip(1))).status === 404);
-  const bot = (await pool.query(`SELECT is_bot, bot_reason FROM clicks WHERE campaign_id = $1 ORDER BY created_at DESC LIMIT 1`, [c.id])).rows[0];
+  const bot = (await rowsWhenWritten(pool, `SELECT is_bot, bot_reason FROM clicks WHERE campaign_id = $1 ORDER BY created_at DESC LIMIT 1`, [c.id]))[0];
   check('the bot click is recorded with its reason', bot?.is_bot === true && bot.bot_reason === 'ua_known_bot', JSON.stringify(bot));
   const m1 = await get(`/${alias}`, ANDROID, ip(2));
   check('Android phone → mobile offer', m1.location.startsWith('https://smoke-mobile.example.com/'), m1.location);
@@ -62,7 +64,7 @@ try {
   check('desktop → default offer', dt.location.startsWith('https://smoke-default.example.com/'), dt.location);
   const again = await get(`/${alias}`, DESKTOP, ip(5));
   void again;
-  const uniq = (await pool.query(`SELECT is_unique_campaign FROM clicks WHERE campaign_id = $1 AND ip = $2::inet ORDER BY created_at`, [c.id, ip(5)])).rows.map((r) => r.is_unique_campaign);
+  const uniq = (await rowsWhenWritten(pool, `SELECT is_unique_campaign FROM clicks WHERE campaign_id = $1 AND ip = $2::inet ORDER BY created_at`, [c.id, ip(5)], 2)).map((r) => r.is_unique_campaign);
   check('repeat visit is not unique (Redis uniqueness keys)', uniq.length === 2 && uniq[0] === true && uniq[1] === false, JSON.stringify(uniq));
 } finally {
   await pool.end();

@@ -5,19 +5,34 @@ import express from 'express';
 import multer from 'multer';
 import { z } from 'zod';
 import { offers, domains } from '@tracker/db';
-import { buildPlaceholderContext, fillPlaceholders, renderLocalPage } from '@tracker/core';
+import { buildPlaceholderContext, fillPlaceholders, renderLocalPage, setCapCounter } from '@tracker/core';
 import { HttpError, notFound, parse, parseId } from '../lib/http.js';
 import { extractOfferZip, removeOfferFolder, ZipError } from '../lib/zip.js';
 import { origin } from '../lib/urls.js';
+import { currency } from '../lib/schemas.js';
 
 const MAX_ZIP_BYTES = 50 * 1024 * 1024;
 const PREVIEW_SUBID = 'previewsubid'; // 12 characters, like a real subid
+
+function isTimeZone(tz) {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 const offerSchema = z
   .object({
     name: z.string().trim().min(1, 'Name is required').max(200),
     type: z.enum(['local', 'redirect']),
     url: z.string().trim().max(2000).optional().nullable(),
+    default_revenue: z.number().min(0).max(1e9).nullable().optional(),
+    default_revenue_currency: currency.nullable().optional(),
+    cap_daily: z.number().int().positive().max(1e9).nullable().optional(),
+    cap_timezone: z.string().max(64).refine(isTimeZone, 'Unknown time zone').optional(),
+    alt_offer_id: z.number().int().positive().nullable().optional(),
   })
   .superRefine((v, ctx) => {
     if (v.type === 'redirect') {
@@ -28,8 +43,19 @@ const offerSchema = z
     }
   });
 
-export function offersRouter({ pool, cfg }) {
+export function offersRouter({ pool, cfg, kv }) {
   const router = express.Router();
+
+  async function checkAlternative(data, id) {
+    if (!data.alt_offer_id) return;
+    if (data.alt_offer_id === id) throw new HttpError(400, 'alt_offer_id: an offer cannot be its own alternative');
+    if (!(await offers.get(pool, data.alt_offer_id))) throw new HttpError(400, 'alt_offer_id: unknown offer');
+  }
+
+  // A cap set during the day must count the conversions already received.
+  async function syncCap(id) {
+    for (const offer of await offers.capUsage(pool, id)) if (kv) await setCapCounter(kv, offer);
+  }
   const upload = multer({
     dest: path.join(os.tmpdir(), 'tracker-uploads'),
     limits: { fileSize: MAX_ZIP_BYTES, files: 1 },
@@ -41,6 +67,7 @@ export function offersRouter({ pool, cfg }) {
 
   router.post('/', async (req, res) => {
     const data = parse(offerSchema, req.body ?? {});
+    await checkAlternative(data, null);
     res.status(201).json(await offers.create(pool, data));
   });
 
@@ -55,7 +82,9 @@ export function offersRouter({ pool, cfg }) {
     const data = parse(offerSchema, req.body ?? {});
     const before = await offers.get(pool, id);
     if (!before) throw notFound('Offer not found');
+    await checkAlternative(data, id);
     const offer = await offers.update(pool, id, data);
+    await syncCap(id);
     if (before.type === 'local' && data.type === 'redirect') await removeOfferFolder(cfg.PAGES_DIR, id);
     res.json(offer);
   });

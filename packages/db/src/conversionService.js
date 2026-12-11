@@ -18,6 +18,14 @@ export class ConversionError extends Error {
   }
 }
 
+async function offerRow(db, id) {
+  const { rows } = await db.query(
+    'SELECT id, default_revenue, default_revenue_currency, cap_daily, cap_timezone FROM offers WHERE id = $1',
+    [id],
+  );
+  return rows[0] ?? null;
+}
+
 /** What the affiliate is told: the payable amount, 0 when the conversion is not payable. */
 function sentPayout(conv) {
   return conv.payable && conv.payout !== null ? Number(conv.payout) : 0;
@@ -89,20 +97,23 @@ export async function buildOutgoingJobs(db, { click, conversion, status }) {
  *
  * @param {import('pg').Pool} pool
  * @param {{subid:string, status:string, revenue:number|null, currency:string|null, tid:string}} input
- * @param {{via?: 'postback'|'import'|'manual', now?: Date}} [opts]
- * @returns {Promise<{outcome:'created'|'updated'|'duplicate', conversionId:number|null, jobs:object[]}>}
- *   `jobs` are to be queued by the caller after this returns (the transaction has committed).
+ * @param {{via?: 'postback'|'import'|'manual', now?: Date, findClick?: (subid:string)=>Promise<object|null>}} [opts]
+ *   `findClick` reads the click cache, so a postback for a click that is still queued works.
+ * @returns {Promise<{outcome:'created'|'updated'|'duplicate', conversionId:number|null, jobs:object[], capOffer?:object}>}
+ *   `jobs` are to be queued by the caller after this returns (the transaction has committed), and
+ *   `capOffer` (set for a new conversion of a capped offer) is to be counted with countCapConversion().
  */
-export async function applyConversion(pool, input, { via = 'postback', now = new Date() } = {}) {
+export async function applyConversion(pool, input, { via = 'postback', now = new Date(), findClick = null } = {}) {
   return withTransaction(pool, async (tx) => {
     const types = await conversionTypes.asMap(tx);
     if (!isKnownStatus(types, input.status)) throw new ConversionError(400, `unknown status "${input.status}"`);
 
-    const click = await clicks.findBySubid(tx, input.subid);
+    const click = (findClick ? await findClick(input.subid) : null) ?? (await clicks.findBySubid(tx, input.subid));
     if (!click) throw new ConversionError(404, 'click not found');
 
     let conv = await conversions.getForUpdate(tx, input.subid, input.tid);
     let created = false;
+    let capOffer;
 
     if (!conv) {
       const rules = click.source_id ? await payoutRules.listForSource(tx, click.source_id) : [];
@@ -110,12 +121,19 @@ export async function applyConversion(pool, input, { via = 'postback', now = new
         ? pickPayoutRule(rules, { sourceId: click.source_id, offerId: click.offer_id, country: click.country ?? null, at: now })
         : null;
       const model = rule?.model ?? null;
+      const offer = click.offer_id ? await offerRow(tx, click.offer_id) : null;
+      // No amount from the CRM → the offer's default revenue.
+      const useDefault = input.revenue === null && offer?.default_revenue !== null && offer?.default_revenue !== undefined;
       const inserted = await conversions.insertIfAbsent(tx, {
         subid: input.subid,
         tid: input.tid,
         status: input.status,
-        revenue: input.revenue,
-        revenueCurrency: input.currency,
+        revenue: useDefault ? offer.default_revenue : input.revenue,
+        revenueCurrency: useDefault ? offer.default_revenue_currency : input.currency,
+        flowId: click.flow_id ?? null,
+        landingId: click.landing_id ?? null,
+        deviceType: click.device_type ?? null,
+        clickAt: click.created_at,
         campaignId: click.campaign_id,
         offerId: click.offer_id,
         sourceId: click.source_id,
@@ -132,6 +150,7 @@ export async function applyConversion(pool, input, { via = 'postback', now = new
         created = true;
         conv = { ...inserted, subid: input.subid, tid: input.tid, campaign_id: click.campaign_id, source_id: click.source_id };
         await conversions.addHistory(tx, { conversionId: conv.id, from: null, to: input.status, via });
+        if (offer?.cap_daily && types[input.status].counts_conversion) capOffer = offer;
       } else {
         // A concurrent request created it between our SELECT and INSERT: lock it and continue.
         conv = await conversions.getForUpdate(tx, input.subid, input.tid);
@@ -167,6 +186,6 @@ export async function applyConversion(pool, input, { via = 'postback', now = new
     }
 
     const jobs = await buildOutgoingJobs(tx, { click, conversion: conv, status: input.status });
-    return { outcome: created ? 'created' : 'updated', conversionId: Number(conv.id), jobs };
+    return { outcome: created ? 'created' : 'updated', conversionId: Number(conv.id), jobs, capOffer };
   });
 }

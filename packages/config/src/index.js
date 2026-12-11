@@ -23,6 +23,8 @@ const schema = z.object({
   GEOIP_ASN_PATH: z.preprocess((v) => (v === '' ? undefined : v), z.string().optional()),
   LOGIN_MAX_ATTEMPTS: z.coerce.number().int().positive().default(10),
   LOGIN_WINDOW_MINUTES: z.coerce.number().int().positive().default(15),
+  // Public IP of the server: shown in the DNS instructions and used by the domain check.
+  SERVER_IP: z.preprocess((v) => (v === '' ? undefined : v), z.ipv4().optional()),
   PUBLIC_SCHEME: z.enum(['http', 'https']).default('https'),
   // Only for local development: port added to tracking links (empty on the server).
   PUBLIC_PORT: z.preprocess(

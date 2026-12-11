@@ -4,18 +4,34 @@ import { api } from '../api.js';
 import { formatTime } from '../format.js';
 import { Button, Card, DataTable, ErrorBox, Field, Notice, PageHeader, inputClass } from '../components/ui.jsx';
 
-const EMPTY = { name: '', type: 'redirect', url: '' };
+const EMPTY = {
+  name: '', type: 'redirect', url: '', default_revenue: '', default_revenue_currency: 'INR',
+  cap_daily: '', cap_timezone: 'Asia/Kolkata', alt_offer_id: '',
+};
+const numberOrNull = (v) => (v === '' || v === null ? null : Number(v));
 
-function OfferForm({ initial, onDone }) {
+function OfferForm({ initial, offers, onDone }) {
   const qc = useQueryClient();
   const editing = Boolean(initial?.id);
-  const [form, setForm] = useState(initial ? { name: initial.name, type: initial.type, url: initial.url ?? '' } : EMPTY);
+  // Empty inputs hold '', the database holds null.
+  const [form, setForm] = useState(() =>
+    Object.fromEntries(Object.entries(EMPTY).map(([k, v]) => [k, initial?.[k] ?? v])),
+  );
   const [file, setFile] = useState(null);
   const [notes, setNotes] = useState([]);
 
   const save = useMutation({
     mutationFn: async () => {
-      const body = { name: form.name, type: form.type, url: form.type === 'redirect' ? form.url : undefined };
+      const body = {
+        name: form.name,
+        type: form.type,
+        url: form.type === 'redirect' ? form.url : undefined,
+        default_revenue: numberOrNull(form.default_revenue),
+        default_revenue_currency: form.default_revenue_currency || 'INR',
+        cap_daily: numberOrNull(form.cap_daily),
+        cap_timezone: form.cap_timezone || 'Asia/Kolkata',
+        alt_offer_id: numberOrNull(form.alt_offer_id),
+      };
       const offer = editing
         ? await api(`/offers/${initial.id}`, { method: 'PUT', body })
         : await api('/offers', { method: 'POST', body });
@@ -82,6 +98,28 @@ function OfferForm({ initial, onDone }) {
               </Field>
             </div>
           )}
+          <Field label="Default revenue (optional)" hint="Used when the CRM's postback has no payout.">
+            <div className="flex gap-2">
+              <input className={inputClass} type="number" step="any" min="0" value={form.default_revenue} onChange={(e) => setForm({ ...form, default_revenue: e.target.value })} />
+              <input aria-label="Default revenue currency" className={`${inputClass} !w-24`} value={form.default_revenue_currency} onChange={(e) => setForm({ ...form, default_revenue_currency: e.target.value.toUpperCase() })} />
+            </div>
+          </Field>
+          <Field label="Daily conversion cap (optional)">
+            <input className={inputClass} type="number" step="1" min="1" value={form.cap_daily} onChange={(e) => setForm({ ...form, cap_daily: e.target.value })} />
+          </Field>
+          <Field label="Cap time zone">
+            <input className={inputClass} value={form.cap_timezone} onChange={(e) => setForm({ ...form, cap_timezone: e.target.value })} />
+          </Field>
+          <Field label="Alternative offer when full" hint="Without one, a full offer gets no visitors.">
+            <select className={inputClass} value={form.alt_offer_id} onChange={(e) => setForm({ ...form, alt_offer_id: e.target.value })}>
+              <option value="">None</option>
+              {offers.filter((o) => o.id !== initial?.id).map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.name}
+                </option>
+              ))}
+            </select>
+          </Field>
           <div className="flex gap-2 sm:col-span-2">
             <Button type="submit" disabled={save.isPending}>
               {save.isPending ? 'Saving…' : 'Save'}
@@ -116,6 +154,7 @@ export default function Offers() {
         o.type === 'redirect' ? <span className="break-all">{o.url}</span> : o.folder ? 'ZIP uploaded' : <span className="text-amber-700">No ZIP yet</span>,
     },
     { key: 'campaign_count', label: 'Campaigns' },
+    { key: 'cap', label: 'Today / cap', render: (o) => (o.cap_daily ? `${o.cap_today} / ${o.cap_daily}` : '—') },
     { key: 'updated_at', label: 'Updated', render: (o) => formatTime(o.updated_at) },
     {
       key: 'actions',
@@ -152,7 +191,7 @@ export default function Offers() {
       </PageHeader>
       <ErrorBox error={remove.error ?? offers.error} />
       {editing && (
-        <OfferForm key={editing === 'new' ? 'new' : editing.id} initial={editing === 'new' ? null : editing} onDone={() => setEditing(null)} />
+        <OfferForm key={editing === 'new' ? 'new' : editing.id} initial={editing === 'new' ? null : editing} offers={offers.data?.items ?? []} onDone={() => setEditing(null)} />
       )}
       <DataTable columns={columns} rows={offers.data?.items} rowKey={(o) => o.id} empty="No offers yet. Create one to start." />
     </div>

@@ -8,6 +8,7 @@
 // 5. Queue the outgoing postbacks, answer OK. Every request, good or bad, goes into postback_in_log.
 import { applyConversion, ConversionError, postbackLog, settings } from '@tracker/db';
 import { enqueueJobs } from '@tracker/queue';
+import { countCapConversion } from '@tracker/core';
 import { firstString, normaliseIp, safeEqual } from './util.js';
 
 function readParam(req, name) {
@@ -35,7 +36,7 @@ function parseInput(req) {
   return { subid: subid.slice(0, 64), status, revenue, currency, tid };
 }
 
-export function createPostbackHandler(pool, { queue = null } = {}) {
+export function createPostbackHandler(pool, { queue = null, kv = null, findClick = null } = {}) {
   return async function postbackHandler(req, res) {
     const logEntry = {
       method: req.method,
@@ -51,7 +52,8 @@ export function createPostbackHandler(pool, { queue = null } = {}) {
       if (!key || !safeEqual(req.params.key, key)) {
         throw new ConversionError(403, 'incorrect postback key');
       }
-      const result = await applyConversion(pool, parseInput(req));
+      const result = await applyConversion(pool, parseInput(req), { findClick });
+      if (result.capOffer && kv) await countCapConversion(kv, result.capOffer);
       logEntry.outcome = result.outcome;
       await enqueueJobs(queue, result.jobs);
     } catch (err) {

@@ -58,6 +58,24 @@ export async function chooseFlow({ campaign, flows, ctx, stickyState = null, rng
   return { flow: null, reason: 'no_flow', trace };
 }
 
+/**
+ * Picks the offer of a flow, then applies the daily cap: a full offer is replaced by its
+ * alternative; one with no free alternative is dropped and another target is picked.
+ */
+async function applyCaps(flow, picked, stickyState, sticky, resolveOffer, rng) {
+  let targets = flow.targets;
+  let choice = picked;
+  while (choice.offer) {
+    const offer = await resolveOffer(choice.offer);
+    if (offer) return { landing: choice.landing, offer, capped: false };
+    const full = choice.offer.id;
+    targets = targets.filter((t) => t.offer?.id !== full);
+    if (!targets.some((t) => t.offer)) return { landing: null, offer: null, capped: true };
+    choice = pickTargets({ ...flow, targets }, stickyState, sticky, rng);
+  }
+  return { ...choice, capped: false };
+}
+
 /** Landing and offer of a "targets" flow: one of each by weight, the sticky pair if still valid. */
 export function pickTargets(flow, stickyState, sticky, rng = Math.random) {
   const landings = flow.targets.filter((t) => t.landing);
@@ -78,9 +96,13 @@ export function pickTargets(flow, stickyState, sticky, rng = Math.random) {
  * @param {object} p.kv
  * @param {string} p.visitorHash
  * @param {Date} [p.now]
+ * @param {(offer:object)=>Promise<object|null>} [p.resolveOffer]   daily caps (resolveCap)
  * @returns {Promise<object>} route = { kind: 'page'|'redirect'|'404'|'text'|'html', campaign, flow, landing, offer, url, text, html, reason, trace, hops }
  */
-export async function decideRoute({ campaign, loadCampaign, visitor, kv, visitorHash, now = new Date(), rng = Math.random }) {
+export async function decideRoute({
+  campaign, loadCampaign, visitor, kv, visitorHash, now = new Date(), rng = Math.random,
+  resolveOffer = async (offer) => offer,
+}) {
   let current = campaign;
   const trace = [];
   const trail = [campaign.id];
@@ -110,7 +132,9 @@ export async function decideRoute({ campaign, loadCampaign, visitor, kv, visitor
       return { ...base, kind: '404', reason: choice.reason === 'default' ? 'default' : choice.reason };
     }
     const sameFlow = stickyState?.flowId === flow.id ? stickyState : null;
-    const { landing, offer } = pickTargets(flow, sameFlow, current.sticky, rng);
+    const picked = pickTargets(flow, sameFlow, current.sticky, rng);
+    const { landing, offer, capped } = await applyCaps(flow, picked, sameFlow, current.sticky, resolveOffer, rng);
+    if (capped) return { ...base, kind: '404', reason: 'cap_reached' };
     if (!landing && !offer) return { ...base, kind: '404', reason: 'no_target' };
     return { ...base, kind: 'page', landing, offer };
   }

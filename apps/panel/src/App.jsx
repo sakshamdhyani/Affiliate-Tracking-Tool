@@ -14,7 +14,9 @@ import PayoutRules from './pages/PayoutRules.jsx';
 import Statuses from './pages/Statuses.jsx';
 import ConversionDetail from './pages/ConversionDetail.jsx';
 import OutgoingLog from './pages/OutgoingLog.jsx';
-import Report from './pages/Report.jsx';
+import Reports from './pages/Reports.jsx';
+import Dashboard from './pages/Dashboard.jsx';
+import Domains from './pages/Domains.jsx';
 import Landings from './pages/Landings.jsx';
 import Bots from './pages/Bots.jsx';
 import Import from './pages/Import.jsx';
@@ -31,7 +33,9 @@ export default function App() {
   return (
     <Layout user={me.data.user}>
       <Routes>
-        <Route path="/" element={<Navigate to="/campaigns" replace />} />
+        <Route path="/" element={<Navigate to="/dashboard" replace />} />
+        <Route path="/dashboard" element={<Dashboard />} />
+        <Route path="/domains" element={<Domains />} />
         <Route path="/landings" element={<Landings />} />
         <Route path="/bots" element={<Bots />} />
         <Route path="/offers" element={<Offers />} />
@@ -42,7 +46,7 @@ export default function App() {
         <Route path="/sources" element={<Sources />} />
         <Route path="/payout-rules" element={<PayoutRules />} />
         <Route path="/statuses" element={<Statuses />} />
-        <Route path="/report" element={<Report />} />
+        <Route path="/report" element={<Reports />} />
         <Route path="/import" element={<Import />} />
         <Route path="/postbacks-out" element={<OutgoingLog />} />
         <Route path="/postbacks" element={<PostbackLog />} />

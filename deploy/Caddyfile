@@ -1,16 +1,22 @@
-# Caddy 2 — automatic HTTPS for every domain listed here.
-# Install to /etc/caddy/Caddyfile and set the two domains in /etc/caddy/env (see setup-server.sh):
-#   TRACK_DOMAIN=track.example.com     (ad / tracking traffic, click app)
+# Caddy 2 — automatic HTTPS. Install to /etc/caddy/Caddyfile and set in /etc/caddy/env (see setup-server.sh):
 #   ADMIN_DOMAIN=panel.example.com     (private admin panel + API, never used for ads)
-# Both A records must point at this server before Caddy can issue certificates.
+#   ACME_EMAIL=you@example.com
+# Tracking domains are added in the panel (Domains): Caddy asks the API whether a host is ours and
+# then gets its certificate on the first request. No change here is needed for a new domain.
 
 {
 	email {$ACME_EMAIL}
+	on_demand_tls {
+		ask http://127.0.0.1:3002/internal/domain-allowed
+	}
 }
 
-# Tracking domain → click app (several Node processes via PM2 cluster mode on :3001).
+# Every tracking domain → click app (several Node processes via PM2 cluster mode on :3001).
 # Caddy adds X-Forwarded-For; Express runs with "trust proxy = 1" so req.ip is the visitor.
-{$TRACK_DOMAIN} {
+https:// {
+	tls {
+		on_demand
+	}
 	encode zstd gzip
 	reverse_proxy 127.0.0.1:3001 {
 		header_up X-Forwarded-For {remote_host}
@@ -35,6 +41,8 @@
 	request_body {
 		max_size 55MB
 	}
+	# Only Caddy itself may ask which domains are allowed.
+	respond /internal/* 404
 	reverse_proxy 127.0.0.1:3002 {
 		header_up X-Forwarded-For {remote_host}
 	}

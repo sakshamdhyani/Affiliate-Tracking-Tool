@@ -1,4 +1,4 @@
-// GET/PUT /api/settings — postback key and admin details; GET /api/domains.
+// GET/PUT /api/settings — postback key, admin details, reporting time zone and retention.
 import express from 'express';
 import bcrypt from 'bcrypt';
 import { z } from 'zod';
@@ -14,6 +14,7 @@ const updateSchema = z
     email: z.string().trim().email().max(254).optional(),
     current_password: z.string().max(200).optional(),
     new_password: z.string().min(10, 'Password must be at least 10 characters').max(200).optional(),
+    retention_months: z.number().int().min(1).max(24).optional(),
   })
   .superRefine((v, ctx) => {
     if (v.new_password && !v.current_password) {
@@ -28,6 +29,9 @@ async function view(pool, cfg, user) {
     postback_key: key,
     postback_url: tracking ? postbackUrl(cfg, tracking.host, key) : null,
     admin: { id: user.id, email: user.email },
+    report_timezone: cfg.REPORT_TZ,
+    base_currency: 'INR',
+    retention_months: Number((await settings.get(pool, 'retention_months')) ?? 2),
   };
 }
 
@@ -54,19 +58,12 @@ export function settingsRouter({ pool, cfg }) {
       }
       if (data.email) user = (await users.updateEmail(pool, user.id, data.email)) ?? user;
     }
+    if (data.retention_months) await settings.set(pool, 'retention_months', String(data.retention_months));
     if (data.regenerate_postback_key) {
       await settings.set(pool, 'postback_key', createSecretKey(16));
     }
     res.json(await view(pool, cfg, user));
   });
 
-  return router;
-}
-
-export function domainsRouter({ pool }) {
-  const router = express.Router();
-  router.get('/', async (req, res) => {
-    res.json({ items: await domains.list(pool) });
-  });
   return router;
 }

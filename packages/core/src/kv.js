@@ -37,7 +37,7 @@ export function createMemoryKv({ now = () => Date.now() } = {}) {
         map.set(key, { value: 1, expires: expireAtMs });
         return 1;
       }
-      e.value += 1;
+      e.value = Number(e.value) + 1;
       return e.value;
     },
     async count(key) {

@@ -1,5 +1,6 @@
 // Click app — public, fast path.
 //   GET      /:alias            click: enrich → bots → flows → landing / offer / redirect / action
+//   GET      /                  the domain's index campaign (and unknown paths, with "catch 404")
 //   GET      /_lp, /?_lp=1       landing → offer, same subid
 //   GET      /p/:offerId/*       static files of local offers      GET /l/:landingId/*  of local landings
 //   GET|POST /:key/postback      incoming postback from the CRM
@@ -7,12 +8,13 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import express from 'express';
 import {
-  buildPlaceholderContext, clickFields, commitRoute, createBotChecker, createMemoryKv, createSubid,
+  buildPlaceholderContext, clickFields, commitRoute, createMemoryKv, createSubid,
   decideRoute, enrichRequest, fillPlaceholders, mapParams, mergeMappings, noGeo, pickWeighted,
-  renderLocalPage, visitorHashOf,
+  renderLocalPage, resolveCap, visitorHashOf,
 } from '@tracker/core';
-import { bots, clicks } from '@tracker/db';
-import { createCampaignCache } from './campaignCache.js';
+import { clicks } from '@tracker/db';
+import { createClickPipeline } from '@tracker/queue';
+import { createConfigCache } from './config.js';
 import { createPageCache } from './pageCache.js';
 import { createPostbackHandler } from './postback.js';
 import { normaliseIp, requestId } from './util.js';
@@ -56,34 +58,30 @@ function parseCookies(header) {
  * @param {object} opts
  * @param {import('pg').Pool} opts.pool
  * @param {string} opts.pagesDir         folder holding offer-<id>/ and landing-<id>/ page folders
- * @param {number} [opts.cacheTtlMs]     campaign and bot-list cache expiry
+ * @param {number} [opts.cacheTtlMs]     reload the configuration on request when older (0 in tests; never in production)
+ * @param {{subscribe:Function}} [opts.bus]  "configuration changed" messages from the API
+ * @param {object} [opts.clickQueue]     {clicks, lp, cache}: queued write path; null = write each click at once
  * @param {import('bullmq').Queue|null} [opts.queue]  outgoing postback queue (null = nothing is sent)
  * @param {object} [opts.kv]             uniqueness / sticky / click-limit store (Redis in production)
  * @param {{lookup:Function}} [opts.geo] GeoLite2 reader
  * @param {string} [opts.secret]         signs the landing → offer link
  */
 export function createClickApp({
-  pool, pagesDir, cacheTtlMs = 30_000, queue = null, kv = createMemoryKv(), geo = noGeo,
-  secret = 'dev-only-secret-change-me',
+  pool, pagesDir, cacheTtlMs = Infinity, queue = null, kv = createMemoryKv(), geo = noGeo,
+  secret = 'dev-only-secret-change-me', bus = null, clickQueue = null,
 }) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1); // Caddy in front: req.ip = visitor's real IP
   app.use(requestId);
 
-  const campaignCache = createCampaignCache(pool, { ttlMs: cacheTtlMs });
+  const config = createConfigCache(pool, { maxAgeMs: cacheTtlMs });
+  bus?.subscribe((message) => config.invalidate(message));
+  const pipeline = createClickPipeline({ pool, queue: clickQueue });
   const pageCache = createPageCache();
-  app.locals.campaignCache = campaignCache;
+  app.locals.config = config;
   const lpKey = crypto.createHash('sha256').update(`lp:${secret}`).digest();
   const sign = (subid) => crypto.createHmac('sha256', lpKey).update(subid).digest('hex').slice(0, 8);
-
-  // Bot lists: reloaded at most every cacheTtlMs (admin changes show up within that time).
-  let botCache = { checker: null, expires: 0 };
-  async function botChecker() {
-    if (botCache.checker && botCache.expires > Date.now()) return botCache.checker;
-    botCache = { checker: createBotChecker(await bots.loadLists(pool)), expires: Date.now() + cacheTtlMs };
-    return botCache.checker;
-  }
 
   // ── Static files for local offers (/p) and landings (/l) ────────────────
   function staticMount(prefix, folderPrefix) {
@@ -105,7 +103,7 @@ export function createClickApp({
   staticMount('l', 'landing');
 
   // ── Incoming postback ───────────────────────────────────────────────────
-  const postback = createPostbackHandler(pool, { queue });
+  const postback = createPostbackHandler(pool, { queue, kv, findClick: pipeline.find });
   const parseBody = [express.urlencoded({ extended: false, limit: '20kb' }), express.json({ limit: '20kb' })];
   app.get('/:key/postback', postback);
   app.post('/:key/postback', ...parseBody, postback);
@@ -133,10 +131,11 @@ export function createClickApp({
     // The hex check keeps both buffers the same length, which timingSafeEqual requires.
     const signedOk = typeof s === 'string' && typeof h === 'string' && /^[0-9a-f]{8}$/.test(h) && crypto.timingSafeEqual(Buffer.from(h), Buffer.from(sign(s)));
     const subid = signedOk ? s : cookieSubid;
-    const click = subid ? await clicks.findBySubid(pool, subid) : null;
+    const click = subid ? ((await pipeline.find(subid)) ?? (await clicks.findBySubid(pool, subid))) : null;
     if (!click) return res.status(404).type('text/plain').send('Not found');
 
-    const campaign = await campaignCache.getById(click.campaign_id);
+    const snap = await config.current();
+    const campaign = snap.byId.get(click.campaign_id);
     const flow = campaign?.flows.find((f) => f.id === click.flow_id);
     const offers = (flow?.targets ?? []).filter((t) => t.offer);
     if (!offers.length) return res.status(404).type('text/plain').send('Not found');
@@ -144,13 +143,14 @@ export function createClickApp({
     const wanted = Number(req.query.offer_id);
     const chosen =
       offers.find((t) => t.offer.id === wanted) ?? offers.find((t) => t.offer.id === click.offer_id) ?? pickWeighted(offers);
-    const offer = chosen.offer;
+    const offer = await resolveCap(chosen.offer, { getOffer: (id) => snap.offers.get(id), kv });
+    if (!offer) return res.status(404).type('text/plain').send('Not found');
     let html = null;
     if (offer.type === 'local') {
       html = await loadPage(offer);
       if (html === null) return res.status(503).type('text/plain').send('Page not available');
     }
-    await clicks.markLandingClick(pool, click.subid, offer.id);
+    await pipeline.landingClick(click, offer.id);
 
     const fields = { ...click, ip_text: click.ip_text };
     const ctx = buildPlaceholderContext({
@@ -162,20 +162,49 @@ export function createClickApp({
     return respondOffer(res, offer, html, ctx);
   }
   app.get('/_lp', landingToOffer);
-  app.get('/', (req, res) => (req.query._lp === '1' ? landingToOffer(req, res) : res.status(404).type('text/plain').send('Not found')));
 
   // ── Click ───────────────────────────────────────────────────────────────
-  app.get('/:alias', async (req, res) => {
-    const host = req.hostname;
-    const campaign = host ? await campaignCache.get(host, req.params.alias) : null;
-    if (!campaign || campaign.status !== 'active') return res.status(404).type('text/plain').send('Not found');
+  const hostOf = (req) => String(req.hostname ?? '').toLowerCase();
+  const notFound = (res) => res.status(404).type('text/plain').send('Not found');
 
+  /** The domain's index campaign, if it has an active one. */
+  function indexCampaign(snap, domain) {
+    const campaign = domain?.index_campaign_id ? snap.byId.get(domain.index_campaign_id) : null;
+    return campaign?.status === 'active' ? campaign : null;
+  }
+
+  app.get('/', async (req, res) => {
+    if (req.query._lp === '1') return landingToOffer(req, res);
+    const snap = await config.current();
+    const campaign = indexCampaign(snap, snap.domains.get(hostOf(req)));
+    return campaign ? serveClick(req, res, snap, campaign) : notFound(res);
+  });
+
+  // An unknown path of a domain with "catch 404" goes to its index campaign.
+  async function unknownPath(req, res) {
+    // Missing page assets and browser housekeeping requests are not visitors.
+    if (/^\/(p|l)\/|^\/(favicon\.ico|robots\.txt)$/.test(req.path)) return notFound(res);
+    const snap = await config.current();
+    const domain = snap.domains.get(hostOf(req));
+    const campaign = domain?.catch_404 ? indexCampaign(snap, domain) : null;
+    return campaign ? serveClick(req, res, snap, campaign) : notFound(res);
+  }
+
+  app.get('/:alias', async (req, res) => {
+    const snap = await config.current();
+    const campaign = snap.byRoute.get(`${hostOf(req)}\n${req.params.alias}`);
+    if (!campaign) return unknownPath(req, res);
+    if (campaign.status !== 'active') return notFound(res);
+    return serveClick(req, res, snap, campaign);
+  });
+
+  async function serveClick(req, res, snap, campaign) {
     // The visitor: what the request tells us, plus bot check.
     const cookies = parseCookies(req.get('cookie'));
     const ip = normaliseIp(req.ip);
     const userAgent = (req.get('user-agent') ?? '').slice(0, 1000);
     const params = collectParams(req.query);
-    const enriched = enrichRequest({ ip, userAgent, acceptLanguage: req.get('accept-language') }, { geo, bots: await botChecker() });
+    const enriched = enrichRequest({ ip, userAgent, acceptLanguage: req.get('accept-language') }, { geo, bots: snap.botChecker });
     const firstMapping = mapParams(req.query, mergeMappings(campaign.source_mapping, campaign.campaign_mapping));
 
     // Uniqueness identity: IP + user agent, or a visitor cookie.
@@ -193,7 +222,8 @@ export function createClickApp({
       ...enriched, ip, user_agent: userAgent, referrer: req.get('referer') ?? '', params, fields: firstMapping.fields,
     };
     const route = await decideRoute({
-      campaign, loadCampaign: (id) => campaignCache.getById(id), visitor, kv, visitorHash,
+      campaign, loadCampaign: (id) => snap.byId.get(id), visitor, kv, visitorHash,
+      resolveOffer: (offer) => resolveCap(offer, { getOffer: (id) => snap.offers.get(id), kv }),
     });
     const target = route.campaign; // may differ from `campaign` after "send to campaign"
 
@@ -231,7 +261,7 @@ export function createClickApp({
       unique,
       routeReason: route.trail.length > 1 ? `${route.reason} via ${route.trail.join('>')}` : route.reason,
     };
-    await clicks.insert(pool, click);
+    await pipeline.record(clicks.toRow(click));
 
     const base = clickFields({ ...click, ip_text: ip }, namesOf(target, route.offer));
     const ctxFor = (extra = {}) => buildPlaceholderContext({ ...base, ...extra, params: { ...params, ...click.extra } });
@@ -253,11 +283,11 @@ export function createClickApp({
         return res.status(200).type('html').send(renderLocalPage(landingHtml, ctx, `/l/${route.landing.id}/`));
       }
       default:
-        return res.status(404).type('text/plain').send('Not found');
+        return notFound(res);
     }
-  });
+  }
 
-  app.use((req, res) => res.status(404).type('text/plain').send('Not found'));
+  app.use((req, res) => (req.method === 'GET' ? unknownPath(req, res) : notFound(res)));
 
   // eslint-disable-next-line no-unused-vars
   app.use((err, req, res, next) => {

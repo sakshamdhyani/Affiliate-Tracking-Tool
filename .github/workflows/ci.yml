@@ -27,6 +27,7 @@ jobs:
       DATABASE_URL: postgres://tracker:tracker@localhost:5432/tracker
       TEST_DATABASE_URL: postgres://tracker:tracker@localhost:5432/tracker_test
       REDIS_URL: redis://localhost:6379/0
+      TEST_REDIS_URL: redis://localhost:6379/1
       SESSION_SECRET: ci-session-secret-ci-session-secret-0123456789
     steps:
       - uses: actions/checkout@v4
@@ -37,7 +38,7 @@ jobs:
       - run: npm ci
       - name: Unit tests
         run: npx vitest run --project unit --reporter=default --reporter=github-actions
-      - name: API tests (T-0101 to T-0113)
+      - name: API tests
         run: npx vitest run --project api --reporter=default --reporter=github-actions
       - name: Build panel
         run: npm run build
@@ -46,3 +47,16 @@ jobs:
           npm run migrate
           npm run migrate:down
           npm run migrate
+      - name: Smoke tests against running click server and worker
+        run: |
+          node apps/click/src/server.js > click.log 2>&1 &
+          node apps/worker/src/server.js > worker.log 2>&1 &
+          node apps/api/src/server.js > api.log 2>&1 &
+          sleep 5
+          status=0
+          npm run smoke -- --host track.localhost --setup || status=1
+          npm run smoke:v02 -- --host track.localhost || status=1
+          npm run smoke:v03 -- --host track.localhost || status=1
+          curl -fsS "http://127.0.0.1:3002/internal/domain-allowed?domain=track.localhost" || status=1
+          cat click.log worker.log api.log
+          exit $status

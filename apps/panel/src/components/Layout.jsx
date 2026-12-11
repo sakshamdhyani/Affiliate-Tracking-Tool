@@ -4,18 +4,20 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api.js';
 
 const LINKS = [
+  ['/dashboard', 'Dashboard'],
+  ['/report', 'Reports'],
   ['/campaigns', 'Campaigns'],
   ['/offers', 'Offers'],
   ['/landings', 'Landings'],
   ['/bots', 'Bot lists'],
   ['/sources', 'Sources'],
   ['/payout-rules', 'Payout rules'],
-  ['/report', 'Daily report'],
   ['/clicks', 'Click log'],
   ['/conversions', 'Conversions'],
   ['/import', 'Import CSV'],
   ['/postbacks', 'Incoming postbacks'],
   ['/postbacks-out', 'Outgoing postbacks'],
+  ['/domains', 'Domains'],
   ['/statuses', 'Statuses'],
   ['/settings', 'Settings'],
 ];

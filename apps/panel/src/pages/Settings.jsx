@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api.js';
+import CurrencyRates from '../components/CurrencyRates.jsx';
 import { Button, Card, CopyButton, ErrorBox, Field, Notice, PageHeader, inputClass } from '../components/ui.jsx';
 
 export default function Settings() {
@@ -9,6 +10,7 @@ export default function Settings() {
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [email, setEmail] = useState('');
+  const [months, setMonths] = useState('');
 
   const update = useMutation({
     mutationFn: (body) => api('/settings', { method: 'PUT', body }),
@@ -41,7 +43,7 @@ export default function Settings() {
           </>
         ) : (
           <Notice tone="warn">
-            Add a tracking domain first: <code>npm run domain:add -- track.yourdomain.com</code>
+            Add a tracking domain first, under Domains.
           </Notice>
         )}
         <div className="mt-4 border-t border-slate-100 pt-3">
@@ -60,6 +62,31 @@ export default function Settings() {
           </Button>
         </div>
       </Card>
+
+      <Card>
+        <h2 className="mb-3 font-medium">Reporting and retention</h2>
+        <p className="mb-3 text-sm text-slate-600">
+          Reporting time zone: <strong>{s.report_timezone}</strong> (set by REPORT_TZ on the server). Base currency:{' '}
+          <strong>{s.base_currency}</strong>.
+        </p>
+        <form
+          className="flex flex-wrap items-end gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            run({ retention_months: Number(months) }, () => setMonths(''));
+          }}
+        >
+          <Field label={`Keep raw clicks for the current month plus ${s.retention_months} before it`}>
+            <input className={inputClass} type="number" min="1" max="24" required placeholder={String(s.retention_months)} value={months} onChange={(e) => setMonths(e.target.value)} />
+          </Field>
+          <Button type="submit" disabled={update.isPending || !months}>
+            Change
+          </Button>
+        </form>
+        <p className="mt-2 text-xs text-slate-500">Older raw clicks and postback logs are deleted nightly. Conversions and summaries are kept.</p>
+      </Card>
+
+      <CurrencyRates />
 
       <Card>
         <h2 className="mb-3 font-medium">Admin account</h2>

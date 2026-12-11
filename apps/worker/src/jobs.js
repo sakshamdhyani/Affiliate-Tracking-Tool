@@ -1,0 +1,27 @@
+// Scheduled work of release v0.4: partitions and retention, summary check, domain checks.
+import { inspectDomain, localParts, setCapCounter } from '@tracker/core';
+import { domains, offers, stats } from '@tracker/db';
+
+export async function maintain(pool, { now = new Date(), log = console } = {}) {
+  const changes = await stats.maintainPartitions(pool, { now });
+  for (const c of changes) log.log(`[maintenance] ${c.action} ${c.partition}`);
+  return changes;
+}
+
+/** Compares yesterday's summaries with the raw data; a difference means a bug, so it is only reported. */
+export async function checkSummaries(pool, { tz = 'Asia/Kolkata', now = new Date(), log = console } = {}) {
+  const day = localParts(new Date(now.getTime() - 24 * 3_600_000), tz).date;
+  const diff = await stats.differences(pool, { from: day, to: day });
+  if (diff.length) log.error(`[summaries] ${day}: ${diff.length} summary rows differ from raw data; run: npm run stats:rebuild -- ${day}`);
+  return { day, differences: diff.length };
+}
+
+export async function rebuildCapCounters(pool, kv, { now = new Date() } = {}) {
+  for (const offer of await offers.capUsage(pool)) await setCapCounter(kv, offer, now);
+}
+
+export async function checkDomains(pool, opts = {}) {
+  for (const domain of await domains.list(pool)) {
+    await domains.setStatus(pool, domain.id, await inspectDomain(domain.host, opts));
+  }
+}

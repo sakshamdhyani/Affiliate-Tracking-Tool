@@ -1,0 +1,177 @@
+// Report builder (release plan v0.4). A report reads the hourly summaries when they hold every
+// grouping and filter field; otherwise raw clicks joined to conversions (kept for 2 months).
+// Money is in INR. Conversions count in their click's hour, or on their own date with basis "conversion".
+import { ALL_COUNTS, CONVERSION_COUNTS, CONVERSION_SUMS, oldestRawDay } from './stats.js';
+
+const LOCAL_DAY = (col) => `to_char(${col} AT TIME ZONE report_tz(), 'YYYY-MM-DD')`;
+const SUB_IDS = Array.from({ length: 30 }, (_, i) => `sub_id_${i + 1}`);
+
+// Fields held by the summaries; conversions keep their own copy of each.
+const SUMMARY_FIELDS = ['campaign_id', 'flow_id', 'source_id', 'offer_id', 'landing_id', 'country', 'device_type', 'sub_id_1'];
+const NAMED_BY = { campaign_id: 'campaigns', flow_id: 'flows', source_id: 'sources', offer_id: 'offers', landing_id: 'landings' };
+// Fields only on the raw click.
+const RAW_FIELDS = [
+  'region', 'city', 'isp', 'os', 'browser', 'language', 'external_id', 'keyword', 'creative_id', 'ad_campaign_id',
+  'adset_id', 'source', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'subid', ...SUB_IDS.slice(1),
+];
+
+export const REPORT_FIELDS = ['day', 'hour', ...SUMMARY_FIELDS, ...RAW_FIELDS];
+const inSummary = (f) => f === 'day' || f === 'hour' || SUMMARY_FIELDS.includes(f);
+
+/** SQL of a field on one of the three inputs: 'stats', 'click' or 'conversion'. */
+function column(field, input, basis) {
+  const time = { stats: 's.bucket', click: 'k.created_at', conversion: basis === 'conversion' ? 'v.created_at' : 'v.click_bucket' }[input];
+  if (field === 'day') return LOCAL_DAY(time);
+  if (field === 'hour') return `to_char(${time} AT TIME ZONE report_tz(), 'HH24')`;
+  if (input === 'stats') return `s.${field}`;
+  if (input === 'click') return `k.${field}`;
+  // Conversion rows: their own copy where there is one, else the click's.
+  return SUMMARY_FIELDS.includes(field) || field === 'subid' ? `v.${field}` : `k.${field}`;
+}
+
+const between = (col) =>
+  `${col} >= ($1::date)::timestamp AT TIME ZONE report_tz() AND ${col} < ($2::date + 1)::timestamp AT TIME ZONE report_tz()`;
+
+/**
+ * @param {object} def { from, to, group_by: [], filters: [{field, values}], date_basis: 'click'|'conversion', source: 'auto'|'raw' }
+ * @returns {{sql:string, params:any[], groups:string[], source:'summary'|'raw'|'conversions'}}
+ *   one row per group: g0, g1, g2 (the key), n0, n1, n2 (its name) and every counter.
+ */
+export function buildReport(def) {
+  const { from, to, group_by: groups = [], filters = [], date_basis: basis = 'click' } = def;
+  const fields = [...groups, ...filters.map((f) => f.field)];
+  // Field names go into the SQL text, so only the known ones may pass.
+  for (const f of fields) if (!REPORT_FIELDS.includes(f)) throw new Error(`unknown field "${f}"`);
+
+  const params = [from, to, ...filters.map((f) => f.values.map(String))];
+  const filterSql = (input) =>
+    filters.map((f, i) => ` AND COALESCE((${column(f.field, input, basis)})::text, '') = ANY($${3 + i}::text[])`).join('');
+
+  const select = (input) => groups.map((g, i) => `(${column(g, input, basis)})::text AS g${i}`);
+  const groupBy = groups.length ? `GROUP BY ${groups.map((_, i) => i + 1).join(', ')}` : '';
+  const list = (parts) => parts.join(', ');
+  const needsClick = fields.some((f) => !inSummary(f) && f !== 'subid');
+
+  const conversionInput = `
+    SELECT ${list([...select('conversion'), '0 AS clicks', '0 AS unique_clicks', '0 AS bots', '0 AS lp_clicks', CONVERSION_SUMS, '0 AS cost_inr'])}
+      FROM conversions v JOIN conversion_types t ON t.status = v.status
+      ${needsClick ? 'LEFT JOIN LATERAL (SELECT * FROM clicks c WHERE c.subid = v.subid ORDER BY c.created_at DESC LIMIT 1) k ON true' : ''}
+     WHERE ${between(basis === 'conversion' ? 'v.created_at' : 'v.click_bucket')}${filterSql('conversion')}
+     ${groupBy}`;
+
+  let source;
+  let inner;
+  if (basis === 'conversion') {
+    source = 'conversions';
+    inner = conversionInput;
+  } else if (def.source !== 'raw' && fields.every(inSummary)) {
+    source = 'summary';
+    inner = `
+      SELECT ${list([...select('stats'), ...ALL_COUNTS.map((c) => `s.${c}`)])}
+        FROM stats_hourly s WHERE ${between('s.bucket')}${filterSql('stats')}`;
+  } else {
+    source = 'raw';
+    inner = `
+      SELECT ${list([
+        ...select('click'),
+        'count(*) FILTER (WHERE NOT k.is_bot) AS clicks',
+        'count(*) FILTER (WHERE NOT k.is_bot AND k.is_unique_campaign) AS unique_clicks',
+        'count(*) FILTER (WHERE k.is_bot) AS bots',
+        'count(*) FILTER (WHERE NOT k.is_bot AND k.lp_clicked_at IS NOT NULL) AS lp_clicks',
+        ...CONVERSION_COUNTS.map((c) => `0 AS ${c}`),
+        '0 AS cost_inr',
+      ])}
+        FROM clicks k WHERE ${between('k.created_at')}${filterSql('click')}
+        ${groupBy}
+      UNION ALL ${conversionInput}`;
+  }
+
+  const keys = groups.map((_, i) => `x.g${i}`);
+  const names = groups.map((g, i) =>
+    NAMED_BY[g] ? `(SELECT name FROM ${NAMED_BY[g]} WHERE id = x.g${i}::int) AS n${i}` : `x.g${i} AS n${i}`,
+  );
+  const sums = ALL_COUNTS.map((c) => `COALESCE(sum(x.${c}), 0)::float AS ${c}`);
+  const dateKeys = groups.map((g, i) => (g === 'day' || g === 'hour' ? `x.g${i}` : null)).filter(Boolean);
+  const tail = groups.length
+    ? `GROUP BY ${keys.join(', ')}
+       HAVING ${ALL_COUNTS.map((c) => `sum(x.${c}) <> 0`).join(' OR ')}
+       ORDER BY ${[...dateKeys, 'sum(x.clicks) DESC', ...keys].join(', ')}`
+    : '';
+  return { sql: `SELECT ${list([...keys, ...names, ...sums])} FROM (${inner}) x ${tail}`, params, groups, source };
+}
+
+const ratio = (a, b) => (b ? Math.round((a / b) * 10_000) / 10_000 : null);
+
+/** Adds conversions, profit, CR, EPC, ROI and CPA. Revenue and profit count confirmed money only. */
+export function withMetrics(row) {
+  const conversions = row.leads + row.sales;
+  const revenue = row.revenue_confirmed_inr;
+  const profit = Math.round((revenue - row.payout_inr - row.cost_inr) * 10_000) / 10_000;
+  return {
+    ...row,
+    conversions,
+    profit_inr: profit,
+    cr: ratio(conversions, row.unique_clicks),
+    epc: ratio(revenue, row.clicks),
+    roi: ratio(profit, row.cost_inr),
+    cpa: row.cost_inr ? ratio(row.cost_inr, conversions) : null,
+  };
+}
+
+export const toItem = (groups, row) => {
+  const item = { keys: [], names: [] };
+  groups.forEach((_, i) => {
+    item.keys.push(row[`g${i}`]);
+    item.names.push(row[`n${i}`] ?? (row[`g${i}`] === null ? '' : `#${row[`g${i}`]}`));
+  });
+  for (const c of ALL_COUNTS) item[c] = row[c];
+  return withMetrics(item);
+};
+
+/** Raw reports only reach back as far as raw clicks are kept. */
+async function clampToRetention(db, def) {
+  if (buildReport(def).source !== 'raw') return { def, limitedFrom: null };
+  const oldest = await oldestRawDay(db);
+  return def.from < oldest ? { def: { ...def, from: oldest }, limitedFrom: oldest } : { def, limitedFrom: null };
+}
+
+export const MAX_ROWS = 5000;
+
+export async function query(db, definition) {
+  const { def, limitedFrom } = await clampToRetention(db, definition);
+  const { sql, params, groups, source } = buildReport(def);
+  const { rows } = await db.query(`${sql} LIMIT ${MAX_ROWS + 1}`, params);
+  // The totals must read the same input as the rows.
+  const all = buildReport({ ...def, group_by: [], source: source === 'raw' ? 'raw' : def.source });
+  const totals = await db.query(all.sql, all.params);
+  return {
+    source,
+    limited_from: limitedFrom,
+    group_by: groups,
+    items: rows.slice(0, MAX_ROWS).map((r) => toItem(groups, r)),
+    truncated: rows.length > MAX_ROWS,
+    totals: toItem([], totals.rows[0]),
+  };
+}
+
+/**
+ * Same report, batch by batch through a database cursor, so a large export uses little memory.
+ * `write` is awaited, which lets a slow download pause the reading.
+ */
+export async function stream(pool, definition, write, { batch = 2000 } = {}) {
+  const { def } = await clampToRetention(pool, definition);
+  const { sql, params, groups } = buildReport(def);
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(`DECLARE report_rows NO SCROLL CURSOR FOR ${sql}`, params);
+    for (;;) {
+      const { rows } = await client.query(`FETCH ${batch} FROM report_rows`);
+      if (!rows.length) break;
+      await write(rows.map((r) => toItem(groups, r)));
+    }
+  } finally {
+    await client.query('ROLLBACK').catch(() => {});
+    client.release();
+  }
+}
