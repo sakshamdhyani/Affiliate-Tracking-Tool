@@ -1,6 +1,6 @@
 # Project status
 
-_Last updated: 2026-12-12 — v1.2 daily roll-up built (report times still to be measured); v1.1 partly done (what needs no real traffic); v1.0 not verified against Facebook; full test suite green on the Mac (227 passed, 3 skipped)._
+_Last updated: 2026-12-12 — v1.2 daily roll-up built and measured: little gain on generated data, see below; v1.1 partly done (what needs no real traffic); v1.0 not verified against Facebook; full test suite green on the Mac (227 passed, 3 skipped)._
 
 ## Source documents
 
@@ -14,10 +14,10 @@ https://claude.ai/artifact/VrGatXc6tfzCN4j75eWSMc. If they change, update the co
 
 Working rule: **follow the release plan exactly, one release at a time. Do not add features from later releases.**
 
-## Where we are: v1.2 "Daily roll-up" (built; speed not yet measured here)
+## Where we are: v1.2 "Daily roll-up" (built and measured; the speed gain is small on generated data)
 
 Chosen by the owner on 2026-12-12 from the backlog; its plan is the last section of [`release-plan.md`](release-plan.md).
-`npm test` 237 passed, 3 skipped (T-1201 … T-1207 in `tests/api/rollup.test.js`); migration 0008 up → down → up works.
+`npm test` 237 passed, 3 skipped, also after the rebuild fix (T-1201 … T-1207 in `tests/api/rollup.test.js`); migration 0008 up → down → up works.
 
 | Area | State |
 | --- | --- |
@@ -31,8 +31,31 @@ the hourly rows until the job rebuilds it, so reports are exact at all times; a 
 Reports by hour or by a raw-click field (browser, OS …) do not use the roll-up. Found by T-1205: after a time-zone change `through`
 must be set exactly, not with GREATEST (fixed).
 
-**Not yet done:** the report times on 3,000,000 generated clicks (run `node tests/load/report-bench.mjs` on a `_bench` database)
-and the plan's "slowest 30-day report under 2 s" check. The raw-click reports (browser, OS) are not helped by this release.
+### Report times (Mac, PostgreSQL 16, 3,000,000 generated clicks over 30 days, median of 3, `tests/load/report-bench.mjs`)
+
+All numbers are identical with the roll-up on and off (checked by the script). Seconds, roll-up off → on:
+
+| Report | Default `work_mem` (4 MB), 300 sub IDs | Default `work_mem`, 5 sub IDs | `work_mem` 256 MB, 5 sub IDs |
+| --- | --- | --- | --- |
+| Campaign + affiliate | 0.63 → 0.72 | 0.60 → 0.63 | 0.63 → 0.69 |
+| Day + campaign + country | 1.26 → 2.08 | 1.07 → 1.93 | 1.23 → **0.93** |
+| Affiliate + country + device | 0.73 → 2.15 | 0.73 → 2.03 | 0.73 → 0.79 |
+| Day + campaign + sub_id_1 | 4.65 → 4.61 | 1.00 → 1.86 | 1.12 → **0.85** |
+| Day + campaign | 0.96 → 0.75 | 0.87 → 0.66 | 0.95 → 0.73 |
+| Hour + campaign (hourly rows, unchanged) | 1.11 | 1.07 | 1.12 |
+| Day + campaign + browser (raw clicks, unchanged) | 2.82 | 2.80 | 2.81 |
+
+**What this says, plainly:**
+
+- **The roll-up barely shrinks the data here.** The generated clicks spread over so many field combinations that the hourly summary has about one row per click (3.0 M hourly rows → 2.7–2.8 M daily rows). A daily roll-up only helps where the same combinations come back many times a day, which is what real traffic at much higher volume does; the generated 3 M clicks do not show it. **Whether it helps on real traffic is not known.**
+- **With the default memory setting it can be slower** (2.0 s instead of 1.1 s on three reports): the grouping sorts millions of rows and spills to disk, and reading both tables costs extra. With `work_mem` at 256 MB the spill disappears and the roll-up is about 25% faster (0.93 vs 1.23 s).
+- **The memory setting matters more than the roll-up.** Raising `work_mem` (and the planner's `shared_buffers`) is the cheaper first step on the server; the plan already lists "tune Postgres memory settings" for v1.1.
+- **Target "slowest 30-day report under 2 s":** met by every report that reads summaries, once memory is set (default memory: 1 of the 4 summary reports tested here took 4.65 s in the 300-sub-ID case, with or without the roll-up). **Not met** by reports on raw-click fields (browser, OS …), 2.8 s; this release does not change them.
+- The generator is a rough stand-in: a real campaign has fixed offers, sources and flows, so real data has far fewer combinations. Repeat the benchmark on real data before deciding to keep the roll-up job running.
+
+**Found while measuring:** `stats:rebuild` ran for 30+ minutes on 3 M clicks because the per-row trigger that marks days for the roll-up ran once per rewritten row. Fixed: the rebuild now marks its days itself and switches the trigger off inside its own transaction.
+
+**Kept as built:** the roll-up is correct (T-1201 … T-1207) and costs little (a 15-minute job, one extra table). It can be left running or the worker line `every(15 * 60_000, 'rollup', …)` removed; reports stay correct either way because they fall back to the hourly rows.
 
 ## Earlier: v1.1 "Polish" — partly done, **not complete**
 

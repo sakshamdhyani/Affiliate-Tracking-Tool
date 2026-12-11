@@ -174,6 +174,14 @@ export async function rebuild(db, { from, to }) {
   if (start > to) throw new Error(`Raw clicks are only kept from ${oldest}; the summaries before that cannot be rebuilt`);
   return withTransaction(db, async (tx) => {
     await tx.query('LOCK TABLE stats_hourly IN SHARE ROW EXCLUSIVE MODE'); // writers wait until the days are rewritten
+    // The per-row triggers that mark days for the daily roll-up would run once per rewritten row (millions);
+    // the days are marked here instead, in one statement. Both the switch and the marks end with this transaction.
+    await tx.query('ALTER TABLE stats_hourly DISABLE TRIGGER stats_hourly_dirty_ins_upd, DISABLE TRIGGER stats_hourly_dirty_del');
+    await tx.query(
+      `INSERT INTO stats_dirty_days (day) SELECT d::date FROM generate_series($1::date, $2::date, interval '1 day') d
+       ON CONFLICT (day) DO UPDATE SET marked_at = clock_timestamp()`,
+      [start, to],
+    );
     await tx.query(`DELETE FROM stats_hourly WHERE ${IN_RANGE('bucket')}`, [start, to]);
     const { rowCount } = await tx.query(
       `INSERT INTO stats_hourly (bucket, ${KEY_LIST}, ${ALL_COUNTS.join(', ')})
@@ -181,6 +189,7 @@ export async function rebuild(db, { from, to }) {
          FROM (${RAW_SQL}) x GROUP BY bucket, ${KEY_LIST}`,
       [start, to],
     );
+    await tx.query('ALTER TABLE stats_hourly ENABLE TRIGGER stats_hourly_dirty_ins_upd, ENABLE TRIGGER stats_hourly_dirty_del');
     return rowCount;
   });
 }
