@@ -1,6 +1,6 @@
 # Project status
 
-_Last updated: 2026-12-09 — end of the v0.1 build session._
+_Last updated: 2026-12-11 — local verification session on the Mac._
 
 ## Source documents
 
@@ -16,7 +16,7 @@ Working rule: **follow the release plan exactly, one release at a time. Do not a
 
 ## Where we are: v0.1 "Walking skeleton"
 
-**Code-complete; CI is green (commit `aa46947`). Not yet verified by hand.**
+**Code-complete; CI green; verified locally on the Mac (2026-12-11):** `npm test` 71/71, panel build, real Postgres 17 + Redis, smoke script all PASS (incl. click < 100 ms), admin login via Redis sessions, every panel page loads without errors. Still open: ZIP-offer click-through in the panel UI and the CRM side (gap 4).
 
 | Area | State |
 | --- | --- |
@@ -48,6 +48,8 @@ Working rule: **follow the release plan exactly, one release at a time. Do not a
 On the Windows PC, Windows Application Control blocks the native file `@rolldown/binding-win32-x64-msvc` that Vitest 5 and Vite 8 need, so `npm test` and `npm run build` cannot run there. CI (Linux) is where they were verified. Other machines are not affected.
 
 ## Next steps
+
+0. (Done 2026-12-11) Mac setup: local Postgres role `tracker`/db `tracker` + `tracker_test`, `.env` from example, `npm run migrate`, `domain:add track.localhost`. Note `admin:create` needs a TTY for the prompt; pass the password as 2nd arg otherwise.
 
 1. On the Mac: follow "Run locally" in the README, run `npm test` and `npm run build`, fix anything that fails.
 2. Do the manual run-through above (gaps 1–3) and fix what it shows.
