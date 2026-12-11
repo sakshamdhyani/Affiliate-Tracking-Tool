@@ -35,9 +35,11 @@ export async function buildOutgoingJobs(db, { click, conversion, status }) {
     'SELECT id, name, postback_url, postback_method, postback_statuses, active FROM sources WHERE id = $1',
     [conversion.source_id],
   );
-  const { rows: campaignRows } = await db.query(
-    `SELECT c.name AS campaign_name, o.name AS offer_name FROM campaigns c JOIN offers o ON o.id = c.offer_id WHERE c.id = $1`,
-    [conversion.campaign_id],
+  // The offer is the click's (flows decide it), not the campaign's first offer; either name may be missing.
+  const { rows: nameRows } = await db.query(
+    `SELECT (SELECT name FROM campaigns WHERE id = $1) AS campaign_name,
+            (SELECT name FROM offers WHERE id = $2) AS offer_name`,
+    [conversion.campaign_id, click.offer_id],
   );
   const { rows: targets } = await db.query(
     `SELECT id, url, method FROM campaign_postbacks WHERE campaign_id = $1 AND active AND $2 = ANY(statuses) ORDER BY id`,
@@ -45,8 +47,8 @@ export async function buildOutgoingJobs(db, { click, conversion, status }) {
   );
   const source = sourceRows[0];
   const names = {
-    campaignName: campaignRows[0]?.campaign_name ?? '',
-    offerName: campaignRows[0]?.offer_name ?? '',
+    campaignName: nameRows[0].campaign_name ?? '',
+    offerName: nameRows[0].offer_name ?? '',
     sourceName: source?.name ?? '',
   };
   const ctx = buildPlaceholderContext({

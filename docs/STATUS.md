@@ -50,6 +50,14 @@ campaign form, flow list, simulator, bot lists, landings and click log load with
 2. Landing upload through the panel's file input was not clicked through (API upload is tested).
 3. Filter editor UI for every filter type was not hand-tested; API validation is covered by tests.
 
+### Fixed after a review (2026-12-11)
+
+- A cookie with a stray `%` made every click from that visitor fail with a 500.
+- A non-hex `h` in the landing → offer link could 500 instead of falling back to the cookie.
+- Outgoing postbacks took `{offer_name}` from the campaign's first offer, not the click's; `{campaign_name}` and `{offer_name}` were empty for campaigns created without an offer.
+
+Covered by `tests/api/regressions.test.js` (run in CI; not re-run on the Mac).
+
 ## Earlier: v0.2 "Affiliate-ready" (built, verified locally; not deployed)
 
 v0.1 was verified on the Mac on 2026-12-11 (tests, build, smoke, panel click-through) and tagged `v0.1.0`.
@@ -93,7 +101,7 @@ On the Windows PC, Windows Application Control blocks the native file `@rolldown
 ## Next steps
 
 1. Get GeoLite2 files (owner's MaxMind account) and try real country/ISP routing; hand-click the flow editor.
-2. Start **v0.4 — Ready for full traffic** (Redis caching of flows, offer default revenue, connection type and proxy detection).
+2. Start **v0.4 — Ready for full traffic**. Take the scope from `docs/release-plan.md` (config cache, click queue and batch writer, partitions and retention, `stats_hourly`, report builder, dashboard, domains with on-demand SSL, conversion caps, currency, load test), plus offer default revenue (owner decision above). Connection type and proxy detection are **not** in v0.4: they are in the after-v1.1 backlog.
 
 ## Handy commands
 

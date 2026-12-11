@@ -34,11 +34,20 @@ function collectParams(query) {
   return out;
 }
 
+/** Cookies can be set by any script on the domain: a bad "%" must never break a click. */
+function safeDecode(value) {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
 function parseCookies(header) {
   const out = {};
   for (const part of String(header ?? '').split(';')) {
     const i = part.indexOf('=');
-    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    if (i > 0) out[part.slice(0, i).trim()] = safeDecode(part.slice(i + 1).trim());
   }
   return out;
 }
@@ -121,7 +130,8 @@ export function createClickApp({
     const { s, h } = req.query;
     const cookieSubid = parseCookies(req.get('cookie'))._s;
     // A tampered or missing signature falls back to the cookie.
-    const signedOk = typeof s === 'string' && typeof h === 'string' && h.length === 8 && crypto.timingSafeEqual(Buffer.from(h), Buffer.from(sign(s)));
+    // The hex check keeps both buffers the same length, which timingSafeEqual requires.
+    const signedOk = typeof s === 'string' && typeof h === 'string' && /^[0-9a-f]{8}$/.test(h) && crypto.timingSafeEqual(Buffer.from(h), Buffer.from(sign(s)));
     const subid = signedOk ? s : cookieSubid;
     const click = subid ? await clicks.findBySubid(pool, subid) : null;
     if (!click) return res.status(404).type('text/plain').send('Not found');
