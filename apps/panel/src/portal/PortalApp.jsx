@@ -7,6 +7,7 @@ import Conversions from './Conversions.jsx';
 import Links from './Links.jsx';
 import Overview from './Overview.jsx';
 import Postback from './Postback.jsx';
+import Rates from './Rates.jsx';
 import Stats from './Stats.jsx';
 
 const SCREENS = [
@@ -14,6 +15,7 @@ const SCREENS = [
   ['stats', 'Stats', Stats],
   ['conversions', 'Conversions', Conversions],
   ['links', 'Links', Links],
+  ['rates', 'Rates', Rates],
   ['postback', 'Postback', Postback],
   ['account', 'Account', Account],
 ];

@@ -16,7 +16,7 @@ Working rule: **follow the release plan exactly, one release at a time. Do not a
 
 ## Where we are: v0.5 "Team" (code complete; not run by hand, not deployed)
 
-Built on the Windows PC. There: 199 tests with a stand-in runner on a throwaway PostgreSQL 18, and migration 0005 down
+Built on the Windows PC. There: 200 tests with a stand-in runner on a throwaway PostgreSQL 18, and migration 0005 down
 and up again with data. CI runs the real suite, Redis, the panel build and the smoke scripts.
 
 | Area | State |
@@ -25,16 +25,13 @@ and up again with data. CI runs the real suite, Redis, the panel build and the s
 | Access | every list query takes a scope; revenue removed from answers in one place; affiliates reach only `/api/portal/*` |
 | API | users, `/me/password`, audit, alerts, monitors, portal |
 | Worker / API | page monitors, health alerts; the API raises "worker down" |
-| Panel | menus by role, forced password change, Users, Alerts, Page monitors, Audit log, affiliate portal (6 screens) |
+| Panel | menus by role, forced password change, Users, Alerts, Page monitors, Audit log, affiliate portal (7 screens) |
 
 ### Owner decisions for v0.5 (2026-12-11)
 
 - The audit log is kept **12 months** (the spec said 2).
 - **No separate lead or sale Telegram alerts**; a campaign postback to Telegram covers that.
-
-### Open question
-
-- The spec's role table lets an affiliate **view their own payout rates**. The release plan lists no such screen or endpoint, so none was built. **Owner to decide.**
+- Affiliates **can view their own payout rates** (portal screen "Rates", `GET /api/portal/rates`): the spec had it, the release plan did not.
 
 ### Assumptions in v0.5 (the plan was silent)
 

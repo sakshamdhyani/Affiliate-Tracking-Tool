@@ -758,6 +758,7 @@ Reports for affiliates allow only: clicks, unique clicks, leads, sales, rejected
 - **Stats** — the report builder with the allowed fields; CSV export.
 - **Conversions** — list with time, their click ID, status, payout, sub IDs; search by click ID.
 - **Links** — each campaign on their source with its link template, e.g. `https://trk.in/go-rahul?click_id={YOUR_CLICK_MACRO}&sub1=`.
+- **Rates** — their own payout rates (offer, country, CPL or CPA, amount, start date); view only. Added by owner decision 2026-12-11, as the spec's role table says.
 - **Postback** — edit URL and statuses (with placeholder help), test button, log of every postback sent to them with response code.
 - **Account** — change password.
 
@@ -803,6 +804,7 @@ The same alert is not repeated within 15 minutes.
 | `POST /api/portal/reports/query`, `/export` | affiliate | Stats with allowed fields |
 | `GET /api/portal/conversions` | affiliate | Their conversions |
 | `GET /api/portal/links` | affiliate | Their links |
+| `GET /api/portal/rates` | affiliate | Their payout rates |
 | `GET/PUT /api/portal/postback`, `POST /api/portal/postback/test`, `GET /api/portal/postback/log` | affiliate | Postback self-service |
 | `GET /api/audit` | admin | Audit log |
 | `GET/PUT /api/alerts/settings`, `POST /api/alerts/test` | admin | Telegram alerts |
@@ -811,7 +813,7 @@ The same alert is not repeated within 15 minutes.
 ### Screens
 
 - **Users** (admin) — list, create, role, linked source, revenue switch, deactivate, reset password.
-- **Affiliate portal** — the six screens above, mobile-first.
+- **Affiliate portal** — the seven screens above, mobile-first.
 - **Panel for media buyers** — same panel with menus hidden by role; campaign list shows only theirs.
 - **Audit log** — filter by user, entity, date; diff view.
 - **Alerts** — bot token, chat IDs, toggles, test button.

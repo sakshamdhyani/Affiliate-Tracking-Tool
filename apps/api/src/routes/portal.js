@@ -4,7 +4,7 @@ import express from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { STATUSES, buildPlaceholderContext, fillPlaceholders, mergeMappings, sendOnce, usesRevenue } from '@tracker/core';
-import { portal, postbackOut, sources } from '@tracker/db';
+import { payoutRules, portal, postbackOut, sources } from '@tracker/db';
 import { HttpError, notFound, parse } from '../lib/http.js';
 import { date, method, page, statusList, urlTemplate } from '../lib/schemas.js';
 import { trackingUrl } from '../lib/urls.js';
@@ -49,6 +49,25 @@ const csvCell = (value) => {
   if (typeof value === 'string' && /^[=+\-@\t\r]/.test(text)) text = `'${text}`;
   return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 };
+
+/**
+ * The rates that count now, plus changes already entered for later. Of two rules for the same
+ * offer and country, the one with the newest start date pays (as in pickPayoutRule).
+ */
+export function currentRates(rules, now = new Date()) {
+  const newestFirst = rules.filter((r) => r.active).sort((a, b) => new Date(b.valid_from) - new Date(a.valid_from));
+  const seen = new Set();
+  const items = [];
+  for (const r of newestFirst) {
+    const upcoming = new Date(r.valid_from) > now;
+    const key = `${r.offer_id ?? ''}:${r.country ?? ''}`;
+    if (!upcoming && seen.has(key)) continue;
+    if (!upcoming) seen.add(key);
+    items.push({ offer_name: r.offer_name, country: r.country, model: r.model, amount: r.amount, currency: r.currency, valid_from: r.valid_from, upcoming });
+  }
+  const order = (r) => `${r.offer_name ?? ''}|${r.country ?? ''}|${new Date(r.valid_from).toISOString()}`;
+  return items.sort((a, b) => order(a).localeCompare(order(b)));
+}
 
 export function portalRouter({ pool, cfg, send = sendOnce }) {
   const router = express.Router();
@@ -113,6 +132,10 @@ export function portalRouter({ pool, cfg, send = sendOnce }) {
       template: linkTemplate(trackingUrl(cfg, c.domain_host, c.alias), mergeMappings(c.source_mapping, c.campaign_mapping)),
     }));
     res.json({ items });
+  });
+
+  router.get('/rates', async (req, res) => {
+    res.json({ items: currentRates(await payoutRules.list(pool, req.scope)) });
   });
 
   async function own(req) {

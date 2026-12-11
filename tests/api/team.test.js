@@ -108,6 +108,7 @@ describe('v0.5 team', () => {
       await agent.post('/api/portal/reports/export').send({ ...range, group_by: ['offer_id'] }),
       await agent.get('/api/portal/conversions'),
       await agent.get('/api/portal/links'),
+      await agent.get('/api/portal/rates'),
       await agent.get('/api/portal/postback'),
       await agent.get('/api/portal/postback/log'),
     ];
@@ -131,6 +132,19 @@ describe('v0.5 team', () => {
     ]);
     const job = env.queue.jobs.find((j) => j.data.targetType === 'source' && j.data.url.includes('RAHUL-1'));
     expect(job.data.url).toBe('https://rahul.example.com/pb?c=RAHUL-1&s=sale&p=200&r=');
+  });
+
+  it('shows an affiliate only their own rates that count now or start later', async () => {
+    const rule = (extra) => admin.post('/api/payout-rules').send({ source_id: rahul.id, model: 'CPA', currency: 'INR', ...extra }).expect(201);
+    await rule({ amount: 111, country: 'IN', valid_from: '2020-01-01' }); // replaced by the next one
+    await rule({ amount: 222, country: 'IN', valid_from: '2021-01-01' });
+    await rule({ amount: 333, country: 'IN', valid_from: '2099-01-01' });
+    await rule({ amount: 444, offer_id: mine.offer.id, model: 'CPL', active: false });
+    const { agent } = await login('affiliate', { source_id: rahul.id });
+    const items = (await agent.get(`/api/portal/rates?source_id=${other.id}`).expect(200)).body.items;
+    expect(items.map((r) => [r.country, r.amount, r.upcoming])).toEqual([[null, 200, false], ['IN', 222, false], ['IN', 333, true]]);
+    expect(Object.keys(items[0]).sort()).toEqual(['amount', 'country', 'currency', 'model', 'offer_name', 'upcoming', 'valid_from']);
+    await admin.get('/api/portal/rates').expect(403);
   });
 
   it('T-0507: an affiliate changes their postback; the next conversion uses it and the change is logged', async () => {
