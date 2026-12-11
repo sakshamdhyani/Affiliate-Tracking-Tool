@@ -28,6 +28,17 @@ const schema = z.object({
   APP_KEY: z.preprocess((v) => v || undefined, z.string().min(32, 'APP_KEY must be at least 32 characters').optional()),
   // In production, postback and monitor URLs must be public addresses unless this is "true".
   ALLOW_PRIVATE_URLS: z.preprocess((v) => v === 'true', z.boolean()),
+  // Nightly backups: S3-compatible storage, or a folder (for trying it out; not off the server).
+  BACKUP_S3_ENDPOINT: z.preprocess((v) => v || undefined, z.url().optional()),
+  BACKUP_S3_BUCKET: z.preprocess((v) => v || undefined, z.string().optional()),
+  BACKUP_S3_REGION: z.preprocess((v) => v || undefined, z.string().default('auto')),
+  BACKUP_S3_KEY_ID: z.preprocess((v) => v || undefined, z.string().optional()),
+  BACKUP_S3_SECRET: z.preprocess((v) => v || undefined, z.string().optional()),
+  BACKUP_DIR: z.preprocess((v) => v || undefined, z.string().optional()),
+  // Scratch database for the weekly restore check; its name must end in "_restore" (it is wiped).
+  BACKUP_CHECK_DATABASE_URL: z.preprocess((v) => v || undefined, z.string().regex(/_restore(\?.*)?$/, 'the database name must end in _restore').optional()),
+  // Folder of pg_dump and pg_restore, if they are not on the PATH.
+  PG_BIN_DIR: z.preprocess((v) => v || undefined, z.string().optional()),
   SERVER_IP: z.preprocess((v) => (v === '' ? undefined : v), z.ipv4().optional()),
   PUBLIC_SCHEME: z.enum(['http', 'https']).default('https'),
   // Only for local development: port added to tracking links (empty on the server).

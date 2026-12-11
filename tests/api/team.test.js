@@ -336,7 +336,7 @@ describe('v0.5 team', () => {
     expect(stored).not.toMatch(/abcdefghij/);
     expect(JSON.stringify((await agent.get('/api/audit?entity=alert_settings')).body)).not.toMatch(/abcdefghij|v1\./);
     for (const type of view.types) await agent.post('/api/alerts/test').send({ type }).expect(200);
-    expect(messages).toHaveLength(7);
+    expect(messages).toHaveLength(view.types.length);
     expect(messages[0].token).toBe('12345:abcdefghijklmnopqrstuvwxyz');
   });
 

@@ -10,10 +10,11 @@ const FIELDS = {
   flow_id: 'Flow', country: 'Country', device_type: 'Device', sub_id_1: 'sub_id_1',
   // Only in raw clicks (last 2 months):
   region: 'Region', city: 'City', isp: 'ISP', os: 'OS', browser: 'Browser', language: 'Language', keyword: 'Keyword',
-  creative_id: 'Creative', ad_campaign_id: 'Ad campaign', adset_id: 'Ad set', source: 'source parameter',
+  creative_id: 'Creative (ad)', ad_campaign_id: 'Ad / Facebook campaign', adset_id: 'Ad set', source: 'source parameter',
   external_id: 'Click ID', subid: 'subid', utm_source: 'utm_source', utm_medium: 'utm_medium', utm_campaign: 'utm_campaign',
   utm_content: 'utm_content', utm_term: 'utm_term',
   ...Object.fromEntries(Array.from({ length: 29 }, (_, i) => [`sub_id_${i + 2}`, `sub_id_${i + 2}`])),
+  sub_id_10: 'sub_id_10 (placement)',
 };
 
 const percent = (v) => (v === null ? '—' : `${(v * 100).toFixed(1)}%`);
@@ -26,7 +27,7 @@ const METRICS = {
   revenue_rejected_inr: ['Revenue rejected', rupees], payout_inr: ['Payout', rupees], cost_inr: ['Cost', rupees],
   profit_inr: ['Profit', rupees], roi: ['ROI', percent], cpa: ['CPA', orDash],
 };
-const DEFAULT_METRICS = ['clicks', 'unique_clicks', 'leads', 'sales', 'cr', 'revenue_confirmed_inr', 'revenue_hold_inr', 'payout_inr', 'profit_inr'];
+const DEFAULT_METRICS = ['clicks', 'unique_clicks', 'leads', 'sales', 'cr', 'revenue_confirmed_inr', 'revenue_hold_inr', 'payout_inr', 'cost_inr', 'profit_inr'];
 const REVENUE = /revenue|profit|^roi$|^epc$/;
 const SOURCE_LABEL = { summary: 'summary', raw: 'raw (last 2 months)', conversions: 'by conversion date' };
 const COUNTS = ['clicks', 'unique_clicks', 'bots', 'lp_clicks', 'leads', 'sales', 'rejected', 'trash',
@@ -36,7 +37,7 @@ const COUNTS = ['clicks', 'unique_clicks', 'bots', 'lp_clicks', 'leads', 'sales'
 function total(rows) {
   const t = Object.fromEntries(COUNTS.map((c) => [c, rows.reduce((s, r) => s + r[c], 0)]));
   t.conversions = t.leads + t.sales;
-  t.profit_inr = t.revenue_confirmed_inr - t.payout_inr - t.cost_inr;
+  t.profit_inr = t.revenue_confirmed_inr - t.cost_inr;
   t.cr = t.unique_clicks ? t.conversions / t.unique_clicks : null;
   t.epc = t.clicks ? t.revenue_confirmed_inr / t.clicks : null;
   t.roi = t.cost_inr ? t.profit_inr / t.cost_inr : null;
@@ -258,7 +259,7 @@ export default function Reports() {
       </Card>
 
       <p className="mb-3 text-xs text-slate-500">
-        Money is in INR.{revenue && ' Revenue, EPC and profit count confirmed (sale) money; profit also takes off payable payout.'} Bot clicks are shown separately.
+        Money is in INR.{revenue && ' Revenue, EPC and profit count confirmed (sale) money; profit is that revenue minus cost.'} Cost follows each campaign's cost mode; today's Facebook cost is provisional. Bot clicks are shown separately.
       </p>
       <ErrorBox error={result.error ?? exportCsv.error ?? save.error ?? remove.error} />
       {result.data?.limited_from && <Notice tone="warn">Raw clicks are only kept from {result.data.limited_from}; earlier days are not included.</Notice>}

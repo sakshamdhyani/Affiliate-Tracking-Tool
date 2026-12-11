@@ -1,6 +1,6 @@
 # Project status
 
-_Last updated: 2026-12-11 — v0.5 built; verified by tests and CI, not yet run by hand (see the v0.5 section first)._
+_Last updated: 2026-12-11 — v1.0 built; tested with a stand-in for Facebook, not run by hand (see the v1.0 section first)._
 
 ## Source documents
 
@@ -14,7 +14,42 @@ https://claude.ai/artifact/VrGatXc6tfzCN4j75eWSMc. If they change, update the co
 
 Working rule: **follow the release plan exactly, one release at a time. Do not add features from later releases.**
 
-## Where we are: v0.5 "Team" (code complete; not run by hand, not deployed)
+## Where we are: v1.0 "Facebook" (code complete; Facebook not verified, not run by hand, not deployed)
+
+The owner has no Facebook ad account connected yet and chose (2026-12-11) to build all of v1.0 anyway and connect it
+later. Everything that talks to Facebook is tested only against a stand-in that answers as Meta documents it.
+
+| Area | State |
+| --- | --- |
+| Migration `0006_facebook` | `fb_accounts`, `fb_costs`, `cost_allocations`, `fb_unattributed`, `fb_sync_log`, `capi_log`, `backups`; cost mode and CAPI columns on campaigns; `cost_inr` on clicks; source type `facebook`; setting `fb_api_version` (`v26.0`) |
+| Cost | payout / Facebook / manual per campaign, carried into summaries, reports and dashboard |
+| Worker | Facebook import every 30 minutes, Conversions API jobs, nightly backup + weekly restore check, five new alerts |
+| API / panel | Facebook screen, Facebook events log, campaign cost fields and Conversions API section, Facebook source template, backup state under Health |
+
+### Changed behaviour in v1.0 — owner to confirm
+
+- **Profit is now confirmed revenue − cost.** Before it was revenue − payable payout. For payout campaigns the number is
+  the same (their cost *is* the payable payout). For Facebook and manual campaigns payout is no longer subtracted.
+- Existing campaigns were set to cost mode *payout*, so their old data now also shows a Cost, ROI and CPA.
+
+### Assumptions in v1.0 (the plan was silent)
+
+- Cost is stored on each click (`clicks.cost_inr`) so reports on raw clicks and the summaries agree.
+- Spend is split to the last 0.0001 rupee; bot clicks get none. Each import re-allocates the days it pulled, so late clicks are picked up. Clicks that arrive more than 3 days after their day was last pulled get no cost.
+- A campaign's mode is remembered on the click and on the conversion, so a change affects new data only.
+- `cost=` / `currency=` are read from the link's parameters (kept in extra parameters).
+- Connecting, changing and importing ad accounts and Conversions API settings: admin only. A buyer sees accounts assigned to them. Without the revenue switch the value of a Purchase is hidden in the log.
+- A 10-digit `ph=` is treated as an Indian number (91 is added before hashing).
+- The "more than 10% unattributed" alert is about yesterday, once per account and day. The CAPI error alert needs at least 5 events in the last hour.
+- Backups have their own S3 signing code instead of an SDK package. The restore check wipes its scratch database.
+
+### Not verified
+
+1. **Anything against real Facebook**: token and permissions, import numbers against Ads Manager (T-1002), paging and rate limits, events in Events Manager (T-1006 live), the API version.
+2. **No backup was sent to real S3 storage.** The signing matches Amazon's published example; backup and restore were run with a local folder.
+3. **Nothing was clicked in a browser.** CI only proves the panel compiles.
+
+## Earlier: v0.5 "Team" (code complete; not run by hand, not deployed)
 
 Built on the Windows PC. There: 200 tests with a stand-in runner on a throwaway PostgreSQL 18, and migration 0005 down
 and up again with data. CI runs the real suite, Redis, the panel build and the smoke scripts.
@@ -201,11 +236,13 @@ On the Windows PC, Windows Application Control blocks the native file `@rolldown
 ## Next steps
 
 1. On the Mac: `git pull`, `npm install`, `npm run migrate`, add `APP_KEY` to `.env`, start click, API, worker and panel.
-2. Click through v0.4 (Dashboard, Reports, Domains, caps, exchange rates), then log in as admin, media buyer and affiliate (the v0.5 demo).
+2. Click through v0.4, v0.5 and v1.0 (cost modes in the campaign form, Reports, Facebook screens).
 3. Connect a Telegram bot under Alerts and press Test.
-4. Check that the CRM resends a postback that got an error.
-5. Get GeoLite2 files (owner's MaxMind account) and try real country/ISP routing.
-6. Owner: start the Meta setup for v1.0 now (the plan says it can take days). Then **v1.0 — Facebook**.
+4. Choose backup storage (S3-compatible) and set `BACKUP_S3_*` and `BACKUP_CHECK_DATABASE_URL`.
+5. When there is a Facebook ad account: system-user token, connect it, compare a day's spend with Ads Manager, send a CAPI test event.
+6. Check that the CRM resends a postback that got an error.
+7. Get GeoLite2 files (owner's MaxMind account) and try real country/ISP routing.
+8. Then **v1.1 — Polish**.
 
 ## Handy commands
 

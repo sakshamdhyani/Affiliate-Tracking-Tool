@@ -7,6 +7,8 @@ const SELECT = `
          o.name AS offer_name, o.type AS offer_type, c.source_id, s.name AS source_name,
          c.mapping, c.rotation, c.sticky, c.uniqueness_method, c.uniqueness_hours, c.timezone,
          c.status, c.created_at, c.updated_at, c.owner_user_id,
+         c.cost_mode, c.manual_cpc::float AS manual_cpc, c.manual_cpc_currency, c.fb_account_id,
+         (c.capi_pixel_id IS NOT NULL AND c.capi_token_encrypted IS NOT NULL) AS capi_on,
          (SELECT count(*)::int FROM flows f WHERE f.campaign_id = c.id) AS flow_count
     FROM campaigns c
     JOIN domains d ON d.id = c.domain_id
@@ -36,15 +38,23 @@ const settingsCols = (c) => [
 ];
 
 /** Creates the campaign; with offerId it also gets its default flow, so the link works at once. */
+const costCols = (c, current = {}) => [
+  c.costMode ?? current.cost_mode ?? 'payout',
+  c.manualCpc !== undefined ? c.manualCpc : (current.manual_cpc ?? null),
+  c.manualCpcCurrency !== undefined ? c.manualCpcCurrency : (current.manual_cpc_currency ?? null),
+  c.fbAccountId !== undefined ? c.fbAccountId : (current.fb_account_id ?? null),
+];
+
 export async function create(db, scope, c) {
   const ownerId = scope.role === 'buyer' ? scope.userId : (c.ownerUserId ?? scope.userId);
   const { name, domainId, alias, offerId = null, sourceId = null, mapping = [], status = 'active' } = c;
   const id = await withTransaction(db, async (tx) => {
     const { rows } = await tx.query(
       `INSERT INTO campaigns (name, domain_id, alias, offer_id, source_id, mapping, status,
-                              rotation, sticky, uniqueness_method, uniqueness_hours, timezone, owner_user_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id`,
-      [name, domainId, alias, offerId, sourceId, JSON.stringify(mapping), status, ...settingsCols(c), ownerId],
+                              rotation, sticky, uniqueness_method, uniqueness_hours, timezone, owner_user_id,
+                              cost_mode, manual_cpc, manual_cpc_currency, fb_account_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) RETURNING id`,
+      [name, domainId, alias, offerId, sourceId, JSON.stringify(mapping), status, ...settingsCols(c), ownerId, ...costCols(c)],
     );
     if (offerId) {
       const flow = await tx.query(
@@ -67,9 +77,10 @@ export async function update(db, scope, id, c) {
     `UPDATE campaigns
         SET name = $2, domain_id = $3, alias = $4, source_id = $5, mapping = $6, status = $7,
             rotation = $8, sticky = $9, uniqueness_method = $10, uniqueness_hours = $11, timezone = $12,
-            owner_user_id = $13, updated_at = now()
+            owner_user_id = $13, cost_mode = $14, manual_cpc = $15, manual_cpc_currency = $16, fb_account_id = $17,
+            updated_at = now()
       WHERE id = $1`,
-    [id, c.name, c.domainId, c.alias, c.sourceId, JSON.stringify(c.mapping), c.status, ...settingsCols(c), ownerId],
+    [id, c.name, c.domainId, c.alias, c.sourceId, JSON.stringify(c.mapping), c.status, ...settingsCols(c), ownerId, ...costCols(c, current)],
   );
   return rowCount ? get(db, scope, id) : null;
 }

@@ -6,6 +6,8 @@ export const AUDIT_MONTHS = 12;
 // What a record looked like, by entity. `id` narrows to one record; without it the whole small table is read.
 const SOURCES = {
   campaign: 'SELECT * FROM campaigns WHERE id = $1',
+  fb_account: 'SELECT id, ad_account_id, name, currency, timezone, token_encrypted, owner_user_id, active FROM fb_accounts WHERE id = $1',
+  fb_settings: "SELECT value AS api_version FROM settings WHERE key = 'fb_api_version'",
   offer: 'SELECT * FROM offers WHERE id = $1',
   landing: 'SELECT * FROM landings WHERE id = $1',
   flow: `SELECT f.*, (SELECT jsonb_agg(jsonb_build_object('landing_id', t.landing_id, 'offer_id', t.offer_id, 'weight', t.weight) ORDER BY t.id)

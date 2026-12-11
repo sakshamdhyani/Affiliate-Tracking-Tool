@@ -78,9 +78,11 @@ export async function createTestEnv({ loginMaxAttempts = 100 } = {}) {
       await pool.query(
         `TRUNCATE clicks, conversions, conversion_history, postback_in_log, postback_out_log, campaign_postbacks,
                  payout_rules, flows, flow_targets, campaigns, sources, offers, landings, bot_ips, bot_user_agents,
-                 domains, users, stats_hourly, saved_reports, currency_rates, audit_log, alert_sent, monitors, monitor_results
+                 domains, users, stats_hourly, saved_reports, currency_rates, audit_log, alert_sent, monitors, monitor_results,
+           fb_accounts, fb_costs, cost_allocations, fb_unattributed, fb_sync_log, capi_log, backups
          RESTART IDENTITY CASCADE`,
       );
+      await pool.query("UPDATE settings SET value = 'v26.0' WHERE key = 'fb_api_version'");
       await pool.query(`UPDATE alert_settings SET telegram_bot_token = NULL, chat_ids = '{}', enabled = '{}'`);
       await pool.query(
         `UPDATE conversion_types SET next_statuses = CASE status

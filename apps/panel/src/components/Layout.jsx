@@ -19,6 +19,8 @@ const LINKS = [
   ['/import', 'Import CSV', 'admin'],
   ['/postbacks', 'Incoming postbacks', 'all'],
   ['/postbacks-out', 'Outgoing postbacks', 'all'],
+  ['/facebook', 'Facebook', 'all'],
+  ['/capi', 'Facebook events', 'all'],
   ['/domains', 'Domains', 'admin'],
   ['/statuses', 'Statuses', 'admin'],
   ['/users', 'Users', 'admin'],

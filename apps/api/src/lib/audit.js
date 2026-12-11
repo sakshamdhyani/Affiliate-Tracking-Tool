@@ -45,9 +45,14 @@ const RULES = [
   ['PUT', '/alerts/settings', 'alert_settings', 'update', null],
   ['POST', '/conversions/import', 'conversion', 'import', null],
   ['PUT', '/portal/postback', 'source', 'update', 'source'],
+  ['POST', '/fb/accounts', 'fb_account', 'create', 'new'],
+  ['PUT', '/fb/accounts/:n', 'fb_account', 'update', 1],
+  ['DELETE', '/fb/accounts/:n', 'fb_account', 'delete', 1],
+  ['PUT', '/fb/settings', 'fb_settings', 'update', null],
+  ['PUT', '/campaigns/:n/capi', 'campaign', 'update', 1],
 ].map(([method, path, entity, action, id]) => ({ method, path: rx(path), entity, action, id }));
 
-const SECRET = /password|telegram_bot_token|^postback_key$/i;
+const SECRET = /password|telegram_bot_token|token_encrypted|^postback_key$/i;
 const IGNORE = new Set(['updated_at', 'session_version', 'last_login_at']);
 const SINGLE_MAP = new Set(['settings', 'rates', 'next_statuses']);
 

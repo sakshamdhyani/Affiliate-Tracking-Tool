@@ -1,10 +1,10 @@
 import express from 'express';
 import { z } from 'zod';
-import { usesRevenue } from '@tracker/core';
-import { campaignPostbacks, campaigns, domains, offers, sources, users } from '@tracker/db';
+import { mergeMappings, usesRevenue } from '@tracker/core';
+import { campaignPostbacks, campaigns, domains, facebook, offers, sources, users } from '@tracker/db';
 import { HttpError, notFound, parse, parseId } from '../lib/http.js';
 import { trackingUrl } from '../lib/urls.js';
-import { mappingSchema, method, statusList, urlTemplate } from '../lib/schemas.js';
+import { currency, mappingSchema, method, statusList, urlTemplate } from '../lib/schemas.js';
 
 const RESERVED_ALIASES = new Set(['p', 'l', '_lp', 'api', 'internal', 'robots', 'favicon']);
 
@@ -37,6 +37,11 @@ const campaignSchema = z.object({
   owner_user_id: z.coerce.number().int().positive().nullable().optional(),
   mapping: mappingSchema,
   status: z.enum(['active', 'paused']).default('active'),
+  // Left out: a new campaign pays by affiliate payouts, an existing one keeps what it has.
+  cost_mode: z.enum(['payout', 'facebook', 'manual']).optional(),
+  manual_cpc: z.coerce.number().min(0).max(1e6).nullable().optional(),
+  manual_cpc_currency: currency.nullable().optional().or(z.literal('').transform(() => null)),
+  fb_account_id: z.coerce.number().int().positive().nullable().optional(),
 });
 
 const postbackSchema = z.object({
@@ -48,6 +53,22 @@ const postbackSchema = z.object({
 
 function withLink(cfg, c) {
   return c ? { ...c, tracking_url: trackingUrl(cfg, c.domain_host, c.alias) } : c;
+}
+
+/** A "facebook" campaign needs an ad account and a parameter that brings the ad set ID. */
+async function checkCost(pool, scope, data, current) {
+  const mode = data.cost_mode ?? current?.cost_mode ?? 'payout';
+  const accountId = data.fb_account_id !== undefined ? data.fb_account_id : current?.fb_account_id;
+  if (data.fb_account_id && !(await facebook.getAccount(pool, scope, data.fb_account_id))) {
+    // A buyer may keep the account an admin chose for them, but only pick their own.
+    if (data.fb_account_id !== current?.fb_account_id) throw new HttpError(400, 'fb_account_id: ad account not found');
+  }
+  if (mode !== 'facebook') return;
+  if (!accountId) throw new HttpError(400, 'fb_account_id: choose the Facebook ad account of this campaign');
+  const source = data.source_id ? await sources.get(pool, scope, data.source_id) : null;
+  if (!mergeMappings(source?.mapping, data.mapping).some((m) => m.field === 'adset_id')) {
+    throw new HttpError(400, 'mapping: map a URL parameter to adset_id (in the source or here), or spend cannot be matched');
+  }
 }
 
 async function checkRefs(pool, scope, data) {
@@ -77,6 +98,10 @@ function toDb(data) {
     mapping: data.mapping,
     status: data.status,
     ownerUserId: data.owner_user_id,
+    costMode: data.cost_mode,
+    manualCpc: data.manual_cpc,
+    manualCpcCurrency: data.manual_cpc_currency,
+    fbAccountId: data.fb_account_id,
   };
 }
 
@@ -95,6 +120,7 @@ export function campaignsRouter({ pool, cfg }) {
   router.post('/', async (req, res) => {
     const data = parse(campaignSchema, req.body ?? {});
     await checkRefs(pool, req.scope, data);
+    await checkCost(pool, req.scope, data, null);
     const created = await campaigns.create(pool, req.scope, toDb(data)).catch((e) => {
       throw aliasTaken(e);
     });
@@ -110,8 +136,10 @@ export function campaignsRouter({ pool, cfg }) {
   router.put('/:id', async (req, res) => {
     const id = parseId(req.params.id);
     const data = parse(campaignSchema, req.body ?? {});
-    if (!(await campaigns.get(pool, req.scope, id))) throw notFound('Campaign not found');
+    const current = await campaigns.get(pool, req.scope, id);
+    if (!current) throw notFound('Campaign not found');
     await checkRefs(pool, req.scope, data);
+    await checkCost(pool, req.scope, data, current);
     const updated = await campaigns.update(pool, req.scope, id, toDb(data)).catch((e) => {
       throw aliasTaken(e);
     });

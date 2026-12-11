@@ -14,6 +14,8 @@ export { parseDevice, parseLanguage, openGeo, noGeo, createBotChecker, inRange, 
 export { createMemoryKv } from './kv.js';
 export { inspectDomain } from './domainCheck.js';
 export { checkPage } from './pageCheck.js';
+export * from './facebook.js';
+export { createS3, signV4 } from './s3.js';
 export { ROLES, scopeOf, stripRevenue, isRevenueKey, usesRevenue } from './access.js';
 export { encryptSecret, decryptSecret, temporaryPassword } from './secrets.js';
 export { publicFetch, outboundFetch, isPrivateAddress } from './publicFetch.js';

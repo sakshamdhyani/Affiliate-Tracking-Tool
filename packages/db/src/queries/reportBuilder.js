@@ -1,7 +1,7 @@
 // Report builder (release plan v0.4). A report reads the hourly summaries when they hold every
 // grouping and filter field; otherwise raw clicks joined to conversions (kept for 2 months).
 // Money is in INR. Conversions count in their click's hour, or on their own date with basis "conversion".
-import { ALL_COUNTS, CONVERSION_COUNTS, CONVERSION_SUMS, IN_RANGE as between, TZ, oldestRawDay } from './stats.js';
+import { ALL_COUNTS, CONVERSION_COUNTS, CONVERSION_COST, CONVERSION_SUMS, IN_RANGE as between, TZ, oldestRawDay } from './stats.js';
 import { trafficFilter } from '../scope.js';
 
 // A date, not to_char(): much cheaper over millions of rows, and its text form is still YYYY-MM-DD.
@@ -54,7 +54,7 @@ export function buildReport(scope, def) {
   const needsClick = fields.some((f) => !inSummary(f) && f !== 'subid');
 
   const conversionInput = `
-    SELECT ${list([...select('conversion'), '0 AS clicks', '0 AS unique_clicks', '0 AS bots', '0 AS lp_clicks', CONVERSION_SUMS, '0 AS cost_inr'])}
+    SELECT ${list([...select('conversion'), '0 AS clicks', '0 AS unique_clicks', '0 AS bots', '0 AS lp_clicks', CONVERSION_SUMS, CONVERSION_COST])}
       FROM conversions v JOIN conversion_types t ON t.status = v.status
       ${needsClick ? 'LEFT JOIN LATERAL (SELECT * FROM clicks c WHERE c.subid = v.subid ORDER BY c.created_at DESC LIMIT 1) k ON true' : ''}
      WHERE ${between(basis === 'conversion' ? 'v.created_at' : 'v.click_bucket')}${filterSql('conversion')}${scopeSql('v')}
@@ -80,7 +80,7 @@ export function buildReport(scope, def) {
         'count(*) FILTER (WHERE k.is_bot) AS bots',
         'count(*) FILTER (WHERE NOT k.is_bot AND k.lp_clicked_at IS NOT NULL) AS lp_clicks',
         ...CONVERSION_COUNTS.map((c) => `0 AS ${c}`),
-        '0 AS cost_inr',
+        'COALESCE(sum(k.cost_inr), 0) AS cost_inr',
       ])}
         FROM clicks k WHERE ${between('k.created_at')}${filterSql('click')}${scopeSql('k')}
         ${groupBy}
@@ -104,11 +104,14 @@ export function buildReport(scope, def) {
 
 const ratio = (a, b) => (b ? Math.round((a / b) * 10_000) / 10_000 : null);
 
-/** Adds conversions, profit, CR, EPC, ROI and CPA. Revenue and profit count confirmed money only. */
+/**
+ * Adds conversions, profit, CR, EPC, ROI and CPA. Revenue and profit count confirmed money only.
+ * Cost follows each campaign's cost mode; in "payout" mode it is the payable payout.
+ */
 export function withMetrics(row) {
   const conversions = row.leads + row.sales;
   const revenue = row.revenue_confirmed_inr;
-  const profit = Math.round((revenue - row.payout_inr - row.cost_inr) * 10_000) / 10_000;
+  const profit = Math.round((revenue - row.cost_inr) * 10_000) / 10_000;
   return {
     ...row,
     conversions,

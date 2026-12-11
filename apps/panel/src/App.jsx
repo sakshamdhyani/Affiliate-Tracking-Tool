@@ -25,6 +25,8 @@ import Audit from './pages/Audit.jsx';
 import Alerts from './pages/Alerts.jsx';
 import Monitors from './pages/Monitors.jsx';
 import Account, { ForcedPasswordChange } from './pages/Account.jsx';
+import Facebook from './pages/Facebook.jsx';
+import CapiLog from './pages/CapiLog.jsx';
 import PortalApp from './portal/PortalApp.jsx';
 import { UserContext } from './components/user.js';
 
@@ -63,6 +65,8 @@ export default function App() {
             <Route path="/alerts" element={<Alerts />} />
           </>
         )}
+        <Route path="/facebook" element={<Facebook />} />
+        <Route path="/capi" element={<CapiLog />} />
         <Route path="/landings" element={<Landings />} />
         <Route path="/offers" element={<Offers />} />
         <Route path="/campaigns" element={<Campaigns />} />

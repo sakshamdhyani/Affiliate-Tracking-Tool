@@ -6,6 +6,8 @@ export const STATS_KEYS = [
   'campaign_id', 'flow_id', 'source_id', 'offer_id', 'landing_id', 'country', 'device_type', 'sub_id_1',
 ];
 const CLICK_COUNTS = ['clicks', 'unique_clicks', 'bots', 'lp_clicks'];
+// What click rows add to a summary: the counts, plus the cost the clicks carry (manual or Facebook).
+const CLICK_COLUMNS = [...CLICK_COUNTS, 'cost_inr'];
 
 /**
  * The reporting time zone, looked up once per query. A bare report_tz() call is evaluated
@@ -15,7 +17,7 @@ export const TZ = '(SELECT report_tz())';
 /** Same as the stats_bucket() database function, for use in queries over many rows. */
 const BUCKET = (col) => `date_trunc('hour', ${col} AT TIME ZONE ${TZ}) AT TIME ZONE ${TZ}`;
 
-const ADD_CLICKS = CLICK_COUNTS.map((c) => `${c} = s.${c} + EXCLUDED.${c}`).join(', ');
+const ADD_CLICKS = CLICK_COLUMNS.map((c) => `${c} = s.${c} + EXCLUDED.${c}`).join(', ');
 const KEY_LIST = STATS_KEYS.join(', ');
 
 /** The click counters of a set of click rows (`from`), grouped into summary rows. Bots count only as bots. */
@@ -24,9 +26,22 @@ export const clickCountsSql = (from) => `
          count(*) FILTER (WHERE NOT is_bot) AS clicks,
          count(*) FILTER (WHERE NOT is_bot AND is_unique_campaign) AS unique_clicks,
          count(*) FILTER (WHERE is_bot) AS bots,
-         count(*) FILTER (WHERE NOT is_bot AND lp_clicked_at IS NOT NULL) AS lp_clicks
+         count(*) FILTER (WHERE NOT is_bot AND lp_clicked_at IS NOT NULL) AS lp_clicks,
+         sum(cost_inr) AS cost_inr
     FROM ${from}
    GROUP BY 1, ${STATS_KEYS.map((_, i) => i + 2).join(', ')}`;
+
+// "manual" mode: the cost= of the link (with currency=, else the campaign's), or the fixed CPC.
+const LINK_COST = "r.extra_params->>'cost' ~ '^[0-9]{1,6}([.][0-9]{1,8})?$'";
+const MANUAL_COST = `
+  CASE WHEN c.cost_mode = 'manual' AND NOT COALESCE(r.is_bot, false) THEN
+    COALESCE(round(
+      CASE WHEN ${LINK_COST} THEN (r.extra_params->>'cost')::numeric ELSE c.manual_cpc END
+      * fx_rate_for(
+          CASE WHEN ${LINK_COST} THEN COALESCE(NULLIF(upper(r.extra_params->>'currency'), ''), c.manual_cpc_currency)
+               ELSE c.manual_cpc_currency END,
+          (r.created_at AT TIME ZONE ${TZ})::date), 4), 0)
+  ELSE 0 END`;
 
 /**
  * Inserts click rows (keys are column names) and adds them to the summaries in one statement.
@@ -35,13 +50,16 @@ export const clickCountsSql = (from) => `
 export async function insertClickRows(db, columns, rows) {
   if (!rows.length) return 0;
   const cols = columns.join(', ');
+  const values = columns.map((c) => `r.${c}`).join(', ');
   const { rows: result } = await db.query(
     `WITH ins AS (
-       INSERT INTO clicks (${cols}) SELECT ${cols} FROM jsonb_populate_recordset(NULL::clicks, $1::jsonb)
+       INSERT INTO clicks (${cols}, cost_mode, cost_inr)
+       SELECT ${values}, c.cost_mode, ${MANUAL_COST}
+         FROM jsonb_populate_recordset(NULL::clicks, $1::jsonb) r LEFT JOIN campaigns c ON c.id = r.campaign_id
        ON CONFLICT (subid, created_at) DO NOTHING
        RETURNING *
      ), summed AS (
-       INSERT INTO stats_hourly AS s (bucket, ${KEY_LIST}, ${CLICK_COUNTS.join(', ')})
+       INSERT INTO stats_hourly AS s (bucket, ${KEY_LIST}, ${CLICK_COLUMNS.join(', ')})
        ${clickCountsSql('ins')} ORDER BY 1, ${STATS_KEYS.map((_, i) => i + 2).join(', ')}
        ON CONFLICT ON CONSTRAINT stats_hourly_key DO UPDATE SET ${ADD_CLICKS}
      )
@@ -52,10 +70,10 @@ export async function insertClickRows(db, columns, rows) {
 }
 
 async function addToStats(tx, click, delta) {
-  const values = [click.created_at, ...STATS_KEYS.map((k) => click[k]), ...CLICK_COUNTS.map((c) => delta[c] ?? 0)];
+  const values = [click.created_at, ...STATS_KEYS.map((k) => click[k]), ...CLICK_COLUMNS.map((c) => delta[c] ?? 0)];
   const marks = values.map((_, i) => (i === 0 ? 'stats_bucket($1::timestamptz)' : `$${i + 1}`)).join(', ');
   await tx.query(
-    `INSERT INTO stats_hourly AS s (bucket, ${KEY_LIST}, ${CLICK_COUNTS.join(', ')}) VALUES (${marks})
+    `INSERT INTO stats_hourly AS s (bucket, ${KEY_LIST}, ${CLICK_COLUMNS.join(', ')}) VALUES (${marks})
      ON CONFLICT ON CONSTRAINT stats_hourly_key DO UPDATE SET ${ADD_CLICKS}`,
     values,
   );
@@ -68,7 +86,7 @@ async function addToStats(tx, click, delta) {
 export async function applyLandingClick(db, { subid, offerId, at }) {
   return withTransaction(db, async (tx) => {
     const { rows } = await tx.query(
-      `SELECT created_at, ${KEY_LIST}, is_bot, is_unique_campaign, lp_clicked_at
+      `SELECT created_at, ${KEY_LIST}, is_bot, is_unique_campaign, lp_clicked_at, cost_inr::float AS cost_inr
          FROM clicks WHERE subid = $1 ORDER BY created_at DESC LIMIT 1 FOR UPDATE`,
       [subid],
     );
@@ -84,6 +102,7 @@ export async function applyLandingClick(db, { subid, offerId, at }) {
       unique_clicks: human && click.is_unique_campaign ? 1 : 0,
       bots: click.is_bot ? 1 : 0,
       lp_clicks: human && click.lp_clicked_at ? 1 : 0,
+      cost_inr: click.cost_inr, // the cost moves with the click
     };
     const moved = click.offer_id !== offerId;
     if (moved) {
@@ -103,6 +122,9 @@ export const CONVERSION_COUNTS = [
 ];
 export const ALL_COUNTS = [...CLICK_COUNTS, ...CONVERSION_COUNTS, 'cost_inr'];
 
+/** In "payout" mode the payable payout of a conversion is its cost. */
+export const CONVERSION_COST = "COALESCE(sum(v.payout_inr) FILTER (WHERE v.payable AND v.cost_mode = 'payout'), 0) AS cost_inr";
+
 /** Aggregates over conversions `v` joined to conversion_types `t`, in the order of CONVERSION_COUNTS. */
 export const CONVERSION_SUMS = `
   count(*) FILTER (WHERE v.status = 'lead') AS leads, count(*) FILTER (WHERE v.status = 'sale') AS sales,
@@ -119,10 +141,10 @@ export const IN_RANGE = (col) => `${col} >= ($1::date)::timestamp AT TIME ZONE $
 /** The summaries as they should be for the range, computed from raw clicks and conversions. */
 const RAW_SQL = `
   SELECT bucket, ${KEY_LIST}, clicks, unique_clicks, bots, lp_clicks,
-         ${CONVERSION_COUNTS.map((c) => `0 AS ${c}`).join(', ')}, 0 AS cost_inr
+         ${CONVERSION_COUNTS.map((c) => `0 AS ${c}`).join(', ')}, cost_inr
     FROM (${clickCountsSql(`(SELECT * FROM clicks WHERE ${IN_RANGE('created_at')}) k`)}) c
   UNION ALL
-  SELECT v.click_bucket, ${STATS_KEYS.map((k) => `v.${k}`).join(', ')}, 0, 0, 0, 0, ${CONVERSION_SUMS}, 0
+  SELECT v.click_bucket, ${STATS_KEYS.map((k) => `v.${k}`).join(', ')}, 0, 0, 0, 0, ${CONVERSION_SUMS}, ${CONVERSION_COST}
     FROM conversions v JOIN conversion_types t ON t.status = v.status
    WHERE ${IN_RANGE('v.click_bucket')}
    GROUP BY 1, ${STATS_KEYS.map((_, i) => i + 2).join(', ')}`;

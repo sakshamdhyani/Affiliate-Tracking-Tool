@@ -8,7 +8,7 @@
 // 5. Queue the outgoing postbacks, answer OK. Every request, good or bad, goes into postback_in_log.
 import { applyConversion, ConversionError, postbackLog, settings } from '@tracker/db';
 import { enqueueJobs } from '@tracker/queue';
-import { countCapConversion } from '@tracker/core';
+import { countCapConversion, hashEmail, hashPhone } from '@tracker/core';
 import { firstString, normaliseIp, safeEqual } from './util.js';
 
 function readParam(req, name) {
@@ -33,15 +33,21 @@ function parseInput(req) {
     if (!Number.isFinite(revenue) || revenue < 0) throw new ConversionError(400, 'payout is not a valid number');
   }
   const currency = currencyRaw ? currencyRaw.toUpperCase().slice(0, 10) : null;
-  return { subid: subid.slice(0, 64), status, revenue, currency, tid };
+  // For the Conversions API only (release plan v1.0).
+  const ph = hashPhone(readParam(req, 'ph'));
+  const em = hashEmail(readParam(req, 'em'));
+  return { subid: subid.slice(0, 64), status, revenue, currency, tid, ph, em };
 }
+
+const hidePersonal = (data) =>
+  Object.fromEntries(Object.entries(data).map(([k, v]) => [k, /^(ph|em)$/i.test(k) && v ? '(hidden)' : v]));
 
 export function createPostbackHandler(pool, { queue = null, kv = null, findClick = null } = {}) {
   return async function postbackHandler(req, res) {
     const logEntry = {
       method: req.method,
-      query: req.query ?? {},
-      body: req.body && typeof req.body === 'object' ? req.body : {},
+      query: hidePersonal(req.query ?? {}),
+      body: hidePersonal(req.body && typeof req.body === 'object' ? req.body : {}),
       ip: normaliseIp(req.ip),
     };
 

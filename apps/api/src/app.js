@@ -8,6 +8,7 @@ import {
 } from './auth.js';
 import { auditLog } from './lib/audit.js';
 import { portalRouter } from './routes/portal.js';
+import { backupsRouter, capiRouter, facebookRouter } from './routes/facebook.js';
 import { alertsRouter, auditRouter, monitorsRouter, usersRouter } from './routes/team.js';
 import { HttpError, errorHandler, requestId } from './lib/http.js';
 import { offersRouter } from './routes/offers.js';
@@ -63,9 +64,10 @@ function announceChanges(bus) {
  * @param {object} [opts.clickQueue]       {clicks, lp} — read by the health check
  * @param {Function} [opts.inspect]        DNS/SSL check (tests replace it)
  * @param {Function} [opts.telegram]       Telegram sender for the alert test (tests replace it)
+ * @param {Function} [opts.fbFetch]        fetch used for Facebook's API (tests replace it)
  */
 export function createApiApp({
-  pool, cfg, store, panelDir, queue = null, send, kv, geo, bus = null, clickQueue = null, inspect, telegram,
+  pool, cfg, store, panelDir, queue = null, send, kv, geo, bus = null, clickQueue = null, inspect, telegram, fbFetch, alert = null,
 }) {
   // Test postbacks go to addresses that buyers and affiliates typed in.
   const sendOut = send ?? ((req) => sendOnce({ ...req, fetchImpl: outboundFetch(cfg) }));
@@ -111,6 +113,9 @@ export function createApiApp({
   api.use('/audit', adminOnly, auditRouter({ pool, cfg }));
   api.use('/alerts', adminOnly, alertsRouter({ pool, cfg, telegram }));
   api.use('/monitors', monitorsRouter({ pool }));
+  api.use('/fb', facebookRouter({ pool, cfg, fbFetch, alert }));
+  api.use('/', capiRouter({ pool, cfg, fbFetch })); // /campaigns/:id/capi, /capi/log
+  api.use('/backups', adminOnly, backupsRouter({ pool, cfg }));
   api.use('/', systemRouter({ pool, kv, clickQueue, outQueue: queue, diskPath: cfg.PAGES_DIR }));
   api.use((req, res, next) => next(new HttpError(404, 'Not found')));
   app.use('/api', api);

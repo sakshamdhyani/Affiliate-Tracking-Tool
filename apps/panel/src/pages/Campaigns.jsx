@@ -5,6 +5,7 @@ import { formatTime } from '../format.js';
 import { PLACEHOLDER_HELP, STATUSES } from '../fields.js';
 import FlowEditor from '../components/FlowEditor.jsx';
 import MappingEditor from '../components/MappingEditor.jsx';
+import Capi from '../components/Capi.jsx';
 import { useUser } from '../components/user.js';
 import { Button, Card, CopyButton, DataTable, ErrorBox, Field, Notice, PageHeader, StatusBadge, inputClass } from '../components/ui.jsx';
 
@@ -68,6 +69,7 @@ function CampaignForm({ initial, domains, offers, sources, onDone }) {
   const admin = user.role === 'admin';
   const owners = useQuery({ queryKey: ['users'], queryFn: () => api('/users'), enabled: admin });
   const tracking = domains.filter((d) => !d.is_admin);
+  const fb = useQuery({ queryKey: ['fb', 'accounts'], queryFn: () => api('/fb/accounts') });
   const [form, setForm] = useState({
     name: initial?.name ?? '',
     domain_id: initial?.domain_id ?? tracking[0]?.id ?? '',
@@ -82,6 +84,11 @@ function CampaignForm({ initial, domains, offers, sources, onDone }) {
     uniqueness_method: initial?.uniqueness_method ?? 'ip_ua',
     uniqueness_hours: initial?.uniqueness_hours ?? 24,
     timezone: initial?.timezone ?? 'Asia/Kolkata',
+    // Empty for a new campaign: the choice has to be made.
+    cost_mode: initial?.cost_mode ?? '',
+    manual_cpc: initial?.manual_cpc ?? '',
+    manual_cpc_currency: initial?.manual_cpc_currency ?? 'INR',
+    fb_account_id: initial?.fb_account_id ?? '',
   });
   const save = useMutation({
     mutationFn: () => {
@@ -93,6 +100,9 @@ function CampaignForm({ initial, domains, offers, sources, onDone }) {
         source_id: form.source_id ? Number(form.source_id) : null,
         owner_user_id: admin ? Number(form.owner_user_id) : undefined,
         mapping: form.mapping.filter((m) => m.param.trim()),
+        manual_cpc: form.manual_cpc === '' ? null : Number(form.manual_cpc),
+        manual_cpc_currency: form.manual_cpc_currency.trim().toUpperCase() || null,
+        fb_account_id: form.fb_account_id ? Number(form.fb_account_id) : null,
       };
       return editing ? api(`/campaigns/${initial.id}`, { method: 'PUT', body }) : api('/campaigns', { method: 'POST', body });
     },
@@ -184,6 +194,32 @@ function CampaignForm({ initial, domains, offers, sources, onDone }) {
             </select>
           </Field>
         )}
+        <Field label="Cost of this traffic" hint="Changing it affects new data only.">
+          <select className={inputClass} required value={form.cost_mode} onChange={set('cost_mode')}>
+            <option value="" disabled>Choose…</option>
+            <option value="payout">Affiliate payout (cost = payable payout)</option>
+            <option value="facebook">Facebook ad spend (imported)</option>
+            <option value="manual">Fixed cost per click, or cost= in the link</option>
+          </select>
+        </Field>
+        {form.cost_mode === 'facebook' && (
+          <Field label="Facebook ad account" hint="The link also needs a parameter mapped to adset_id.">
+            <select className={inputClass} required value={form.fb_account_id} onChange={set('fb_account_id')}>
+              <option value="">Choose…</option>
+              {fb.data?.items.map((a) => (
+                <option key={a.id} value={a.id}>{a.name} ({a.currency})</option>
+              ))}
+            </select>
+          </Field>
+        )}
+        {form.cost_mode === 'manual' && (
+          <Field label="Cost per click" hint="cost= (and currency=) in the link wins over this.">
+            <div className="flex gap-2">
+              <input aria-label="Cost per click" type="number" min="0" step="0.0001" className={inputClass} value={form.manual_cpc} onChange={set('manual_cpc')} />
+              <input aria-label="Currency" className={`${inputClass} !w-24`} maxLength={3} value={form.manual_cpc_currency} onChange={set('manual_cpc_currency')} />
+            </div>
+          </Field>
+        )}
         <Field label="Status">
           <select className={inputClass} value={form.status} onChange={set('status')}>
             <option value="active">Active</option>
@@ -206,6 +242,7 @@ function CampaignForm({ initial, domains, offers, sources, onDone }) {
       </form>
       {editing && <FlowEditor campaign={initial} />}
       {editing && <CampaignPostbacks campaignId={initial.id} />}
+      {editing && <Capi campaignId={initial.id} />}
     </Card>
   );
 }

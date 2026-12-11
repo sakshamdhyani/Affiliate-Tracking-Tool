@@ -1,7 +1,7 @@
 import { Worker } from 'bullmq';
 import { loadConfig } from '@tracker/config';
 import { outboundFetch, sendOnce } from '@tracker/core';
-import { createAlerter, createPool, settings } from '@tracker/db';
+import { createAlerter, createPool, importAll, settings } from '@tracker/db';
 import {
   OUT_QUEUE, QUEUE_ALERT_LENGTH, backoffStrategy, createRedis, createRedisBus, createRedisClickCache, createRedisKv,
   createRedisList, drainClicks,
@@ -10,6 +10,8 @@ import { checkDomains, checkSummaries, maintain, rebuildCapCounters } from './jo
 import { every, oncePerDay } from './schedule.js';
 import { processOutJob } from './process.js';
 import { alertDomainErrors, runHealthAlerts, runMonitors } from './monitoring.js';
+import { processCapiJob } from './capi.js';
+import { backupTick, createStorage } from './backup.js';
 
 const cfg = loadConfig();
 const pool = createPool(cfg.DATABASE_URL, { max: 5 });
@@ -21,7 +23,10 @@ const send = (req) => sendOnce({ ...req, fetchImpl });
 
 const worker = new Worker(
   OUT_QUEUE,
-  (job) => processOutJob({ pool, data: job.data, attemptsMade: job.attemptsMade, maxAttempts: job.opts.attempts, send, alert }),
+  (job) =>
+    job.data.targetType === 'capi'
+      ? processCapiJob({ pool, data: job.data, attemptsMade: job.attemptsMade, appKey: cfg.APP_KEY })
+      : processOutJob({ pool, data: job.data, attemptsMade: job.attemptsMade, maxAttempts: job.opts.attempts, send, alert }),
   { connection, concurrency: 10, settings: { backoffStrategy } },
 );
 worker.on('failed', (job, err) =>
@@ -41,6 +46,9 @@ const clickQueue = {
 
 await settings.set(pool, 'report_timezone', cfg.REPORT_TZ).catch((err) => console.error('[worker]', err.message));
 await rebuildCapCounters(pool, kv).catch((err) => console.error('[worker] cap counters:', err.message));
+
+const storage = createStorage(cfg);
+if (!storage) console.warn('[worker] backups are not set up (BACKUP_S3_* in .env)');
 
 let alerted = false;
 const stop = [
@@ -62,8 +70,10 @@ const stop = [
   }),
   every(30_000, 'monitors', () => runMonitors({ pool, alert, publish: (m) => bus.publish(m), fetchImpl })),
   every(60_000, 'health', () => runHealthAlerts({ pool, alert, clickQueue, diskPath: cfg.PAGES_DIR })),
+  every(30 * 60_000, 'facebook', () => importAll(pool, { appKey: cfg.APP_KEY, alert })),
+  every(10 * 60_000, 'backup', () => backupTick({ pool, cfg, storage, alert })),
 ];
-console.log('[worker] running: postback-out, click writer, maintenance, domain checks, page monitors, alerts');
+console.log('[worker] running: postback-out, click writer, maintenance, domain checks, page monitors, alerts, Facebook import, backups');
 
 async function shutdown(signal) {
   console.log(`[worker] ${signal}: closing`);

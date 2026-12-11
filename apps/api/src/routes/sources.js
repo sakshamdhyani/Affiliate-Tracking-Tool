@@ -7,7 +7,7 @@ import { mappingSchema, method, statusList, urlTemplate } from '../lib/schemas.j
 
 const sourceSchema = z.object({
   name: z.string().trim().min(1, 'Name is required').max(200),
-  type: z.enum(['affiliate', 'network']).default('affiliate'),
+  type: z.enum(['affiliate', 'network', 'facebook']).default('affiliate'),
   mapping: mappingSchema,
   postback_url: urlTemplate.nullable().optional().or(z.literal('').transform(() => null)),
   postback_method: method,

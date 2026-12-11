@@ -11,6 +11,11 @@ const LABELS = {
   disk: 'The disk is more than 80% full',
   domain: 'A domain has a DNS or SSL error',
   page: 'A monitored page is down or has recovered',
+  fb_import: 'The Facebook spend import failed twice in a row',
+  fb_token: 'Facebook rejected a token or its permissions',
+  fb_unattributed: 'More than 10% of a day\'s Facebook spend matched no clicks',
+  capi_errors: 'More than 10% of Facebook events failed',
+  backup: 'A backup is missing or its restore check failed',
 };
 
 function AlertForm({ settings }) {

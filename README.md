@@ -3,7 +3,9 @@
 A self-hosted click tracker that replaces Keitaro for our affiliate traffic: it routes clicks, records them, matches
 conversions from the CRM and shows everything in an admin panel.
 
-**Current release: v0.5 — Team.** Admins, media buyers and affiliates have their own logins and the API gives each only their own data. Affiliates get a portal (overview, stats, conversions, links, their own postback). Also: audit log, Telegram alerts and page monitoring that can turn a broken flow off.
+**Current release: v1.0 — Facebook.** Each campaign has a cost mode (affiliate payout, Facebook ad spend, or manual), spend is imported by ad set and spread over the clicks, leads and sales can be sent back through the Conversions API, and the database is backed up every night. A Facebook account is only needed for the spend import and the Conversions API. **The Facebook parts have not been tried against a real account yet.**
+
+v0.5 — Team: admins, media buyers and affiliates have their own logins and the API gives each only their own data. Affiliates get a portal (overview, stats, conversions, links, their own postback). Also: audit log, Telegram alerts and page monitoring that can turn a broken flow off.
 
 v0.4 — Ready for full traffic: clicks served from memory and queued in Redis, a worker that writes them in batches, a report builder and dashboard on hourly summaries, many domains with on-demand SSL, daily conversion caps, exchange rates to INR (typed in by hand), 2-month raw click retention. Flows, filters, landings, bots and the simulator come from v0.3; geo needs the optional GeoLite2 files (`GEOIP_CITY_PATH`, `GEOIP_ASN_PATH`).
 
@@ -11,7 +13,7 @@ v0.2 — Affiliate-ready, on top of v0.1 (tracking link → page or redirect wit
 postback → lead/sale): sources (affiliates) with parameter mapping, the affiliate's click ID saved on every click,
 statuses lead / sale / rejected / trash with allowed transitions and `tid` for repeat orders, CPL/CPA payout rules with
 the `payable` flag, outgoing postbacks to the affiliate and per campaign with retries and a resend button, a daily
-report and CSV import. Later releases (Facebook, polish) are **not** built yet; see
+report and CSV import. The last release (v1.1, polish) is **not** built yet; see
 [`docs/release-plan.md`](docs/release-plan.md), [`docs/spec.md`](docs/spec.md) and [`docs/STATUS.md`](docs/STATUS.md) for where we are.
 
 ## How it fits together
@@ -92,8 +94,12 @@ and put the connection strings in `.env` (`DATABASE_URL`, optionally `TEST_DATAB
 | `PAGES_DIR` | `./data/pages` | Where uploaded ZIP pages are unpacked (server: `/var/tracker/pages`) |
 | `REPORT_TZ` | `Asia/Kolkata` | Time zone for the log date filters |
 | `LOGIN_MAX_ATTEMPTS` / `LOGIN_WINDOW_MINUTES` | 10 / 15 | Login rate limit per IP |
-| `APP_KEY` | — (32+ chars) | Encrypts the Telegram bot token; needed for alerts |
+| `APP_KEY` | — (32+ chars) | Encrypts the Telegram bot token and Facebook tokens; keep it safe, a restored backup needs the same key |
 | `ALLOW_PRIVATE_URLS` | false | In production, postbacks and page checks to private addresses are refused unless true |
+| `BACKUP_S3_ENDPOINT` / `_BUCKET` / `_REGION` / `_KEY_ID` / `_SECRET` | — | S3-compatible storage for the nightly backup |
+| `BACKUP_DIR` | — | A local folder instead of S3 (for trying it out; not off the server) |
+| `BACKUP_CHECK_DATABASE_URL` | — | Scratch database for the weekly restore check; the name must end in `_restore` and it is **wiped** each time |
+| `PG_BIN_DIR` | — | Folder of `pg_dump` / `pg_restore` if they are not on the PATH |
 | `PUBLIC_SCHEME` / `PUBLIC_PORT` | https / — | Used to build the tracking links shown in the panel (locally: `http` and `3001`) |
 
 ## Team, alerts and page monitoring
@@ -102,6 +108,23 @@ and put the connection strings in `.env` (`DATABASE_URL`, optionally `TEST_DATAB
 - **Alerts** (admin): set `APP_KEY` in `.env`, create a bot with @BotFather in Telegram, add it to your chat, then paste the token and chat ID in the panel and press **Test**.
 - **Page monitors**: watch a flow's or offer's page. Two failures in a row alert, turn the flow off or switch to the alternative offer. Nothing is turned back on by itself.
 - The **worker** must run for page checks and alerts; the API itself warns when the worker stops.
+
+## Cost, Facebook and backups
+
+**Cost mode** (campaign form): *payout* — the cost is the payable payout of its conversions; *Facebook* — imported ad spend, spread over the clicks of each ad set and day; *manual* — a fixed cost per click, or `cost=` in the link. Changing the mode affects new data only. **Profit = confirmed revenue − cost.**
+
+**Facebook spend** (only if you run Facebook ads):
+
+1. In Meta Business settings create a system user, give it the ad account and generate a token with `ads_read`.
+2. Set `APP_KEY` in `.env`, then **Facebook → Connect ad account**. The last 7 days are imported; after that every 30 minutes.
+3. **Sources → New Facebook source** and paste the shown string into each ad's *URL parameters*.
+4. In the campaign choose cost mode *Facebook ad spend* and the account.
+
+Spend that matches no clicks is listed under **Facebook → Unattributed spend**. If an account bills in another currency, enter exchange rates in Settings.
+
+**Conversions API**: in the campaign, fill pixel ID, token and a test event code, press **Send test event**, check Events Manager → Test events, then remove the test code. Only clicks that arrived with `fbclid` are sent, up to 7 days after the click. If the CRM adds `ph=` or `em=` to its postback they are hashed at once and never stored in plain text. Results are under **Facebook events**.
+
+**Backups**: set `BACKUP_S3_*` (or `BACKUP_DIR`) and the worker backs up after 03:00 every day, keeping 14 daily and 8 weekly copies. Raw clicks are not included (summaries and conversions are). With `BACKUP_CHECK_DATABASE_URL` set, one backup a week is restored there and the row counts are compared. Redis is not backed up. To restore by hand: `pg_restore --clean --if-exists --no-owner -d <database> <file>`.
 
 ## Tests
 
@@ -112,7 +135,7 @@ npm run test:api     # Supertest against the tracker_test database
 ```
 
 The API tests drop and re-create the schema of `tracker_test` on every run (the name must end in `_test`) and use an
-in-memory session store, so they need PostgreSQL but not Redis. They cover test cases **T-0101 to T-0113**, **T-0201 to T-0212**, **T-0301 to T-0312**, **T-0401 to T-0411** (the ones that need no server) and **T-0501 to T-0511** of the
+in-memory session store, so they need PostgreSQL but not Redis. They cover test cases **T-0101 to T-0113**, **T-0201 to T-0212**, **T-0301 to T-0312**, **T-0401 to T-0411** (the ones that need no server) **T-0501 to T-0511** and **T-1001 to T-1010** (T-1002 needs a real ad account; Facebook is a stand-in) of the
 release plan. Test names carry the case ID.
 
 `npm run smoke -- --host track.example.com --alias smoke --setup` makes a real click and real postbacks against a
@@ -158,5 +181,5 @@ partition job arrives in v0.4).
 
 ## Roadmap
 
-v0.1 Walking skeleton → v0.2 Affiliate-ready → v0.3 Smart routing → v0.4 Ready for full traffic → v0.5 Team (this) →
-v1.0 Facebook → v1.1 Polish. One release at a time; nothing from a later release is built early.
+v0.1 Walking skeleton → v0.2 Affiliate-ready → v0.3 Smart routing → v0.4 Ready for full traffic → v0.5 Team →
+v1.0 Facebook (this) → v1.1 Polish. One release at a time; nothing from a later release is built early.

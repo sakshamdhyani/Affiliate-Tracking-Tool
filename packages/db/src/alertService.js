@@ -3,7 +3,7 @@
 import { decryptSecret } from '@tracker/core';
 
 export const ALERT_TYPES = Object.freeze([
-  'postback_failed', 'incoming_errors', 'click_backlog', 'worker_down', 'disk', 'domain', 'page',
+  'postback_failed', 'incoming_errors', 'click_backlog', 'worker_down', 'disk', 'domain', 'page', 'fb_import', 'fb_token', 'fb_unattributed', 'capi_errors', 'backup',
 ]);
 export const REPEAT_MINUTES = 15;
 

@@ -9,6 +9,7 @@ const CARDS = [
   ['sales', 'Sales', num],
   ['revenue_confirmed_inr', 'Revenue (confirmed)', rupees],
   ['payout_inr', 'Payout', rupees],
+  ['cost_inr', 'Cost', rupees],
   ['profit_inr', 'Profit', rupees],
 ];
 
@@ -45,6 +46,8 @@ function Health({ health }) {
     ['Postbacks waiting', health.postback_queue ?? '?'],
     ['Disk used', health.disk_used_percent === null ? '?' : `${health.disk_used_percent}%`],
     ['Failed outgoing (24 h)', health.outgoing_failed_24h],
+    ['Last backup', health.last_backup ? `${health.last_backup.ok ? 'ok' : 'failed'}, ${formatTime(health.last_backup.at)}` : 'none yet'],
+    ['Restore checked', formatTime(health.last_backup?.restore_checked_at) || '—'],
   ];
   return (
     <Card>
@@ -89,7 +92,7 @@ export default function Dashboard() {
   return (
     <div className="space-y-4">
       <PageHeader title="Dashboard" />
-      <div className="grid gap-3 sm:grid-cols-3 xl:grid-cols-6">
+      <div className="grid gap-3 sm:grid-cols-3 xl:grid-cols-7">
         {CARDS.filter(([key]) => key in d.today).map(([key, label, format]) => (
           <Card key={key}>
             <div className="text-xs uppercase text-slate-500">{label}</div>

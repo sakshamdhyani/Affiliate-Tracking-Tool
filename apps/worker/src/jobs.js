@@ -1,12 +1,13 @@
 // Scheduled work of release v0.4: partitions and retention, summary check, domain checks.
 import { inspectDomain, localParts, setCapCounter } from '@tracker/core';
-import { audit, domains, monitors, offers, stats } from '@tracker/db';
+import { audit, domains, facebook, monitors, offers, stats } from '@tracker/db';
 
 export async function maintain(pool, { now = new Date(), log = console } = {}) {
   const changes = await stats.maintainPartitions(pool, { now });
   for (const c of changes) log.log(`[maintenance] ${c.action} ${c.partition}`);
   await audit.prune(pool); // the audit log is kept 12 months
   await monitors.prune(pool);
+  await facebook.prune(pool); // Facebook send and import logs: 2 months
   return changes;
 }
 

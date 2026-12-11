@@ -22,6 +22,8 @@ export * as currency from './queries/currency.js';
 export * as reportBuilder from './queries/reportBuilder.js';
 export * as savedReports from './queries/savedReports.js';
 export * as dashboard from './queries/dashboard.js';
+export * as facebook from './queries/facebook.js';
+export { allocate, importAccount, importAll, rerateCosts, FIRST_IMPORT_DAYS, IMPORT_DAYS } from './fbService.js';
 export * as audit from './queries/audit.js';
 export * as monitors from './queries/monitors.js';
 export * as portal from './queries/portal.js';

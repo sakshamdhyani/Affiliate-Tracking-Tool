@@ -32,12 +32,53 @@ function sentPayout(conv) {
 }
 
 /**
+ * The Facebook event of this status change, if the campaign sends it and the click came from
+ * Facebook (has fbclid). Phone and e-mail are already hashed; the token stays in the database.
+ */
+async function capiJob(db, { click, conversion, status, hashes }) {
+  if (!click.fbclid) return null;
+  const { rows } = await db.query(
+    `SELECT c.alias, d.host, c.capi_event_map->>$2 AS event_name, l.url AS landing_url, o.url AS offer_url
+       FROM campaigns c JOIN domains d ON d.id = c.domain_id
+       LEFT JOIN landings l ON l.id = $3 AND l.type = 'redirect'
+       LEFT JOIN offers o ON o.id = $4 AND o.type = 'redirect'
+      WHERE c.id = $1 AND c.capi_pixel_id IS NOT NULL AND c.capi_token_encrypted IS NOT NULL`,
+    [conversion.campaign_id, status, click.landing_id ?? null, click.offer_id ?? null],
+  );
+  const c = rows[0];
+  if (!c?.event_name) return null;
+  // The page the visitor saw, without its query (that holds our placeholders).
+  const page = (c.landing_url ?? c.offer_url ?? '').split(/[?#]/)[0];
+  return {
+    jobId: `${conversion.id}-${status}-capi-${conversion.campaign_id}`,
+    data: {
+      conversionId: Number(conversion.id),
+      status,
+      targetType: 'capi',
+      targetId: conversion.campaign_id,
+      eventName: c.event_name,
+      subid: conversion.subid,
+      time: new Date(conversion.updated_at ?? Date.now()).toISOString(),
+      clickAt: new Date(click.created_at).toISOString(),
+      fbclid: click.fbclid,
+      ip: click.ip_text ?? click.ip ?? null,
+      userAgent: click.user_agent ?? null,
+      sourceUrl: page && !page.includes('{') ? page : `https://${c.host}/${c.alias}`,
+      value: conversion.revenue === null || conversion.revenue === undefined ? null : Number(conversion.revenue),
+      currency: conversion.revenue_currency ?? null,
+      ph: hashes.ph ?? null,
+      em: hashes.em ?? null,
+    },
+  };
+}
+
+/**
  * Builds the outgoing postback jobs for one status of one conversion:
  * the click's source (if its status list has this status) and every active campaign postback.
  * URLs are filled now, so a later change of the source never alters what was due.
  * Job id = <conversion>:<status>:<target>, so the same status is never queued twice.
  */
-export async function buildOutgoingJobs(db, { click, conversion, status }) {
+export async function buildOutgoingJobs(db, { click, conversion, status, hashes = {}, now = new Date() }) {
   // One client in a transaction runs one query at a time: no Promise.all here.
   const { rows: sourceRows } = await db.query(
     'SELECT id, name, postback_url, postback_method, postback_statuses, active FROM sources WHERE id = $1',
@@ -92,6 +133,9 @@ export async function buildOutgoingJobs(db, { click, conversion, status }) {
     add('source', source.id, source.postback_url, source.postback_method);
   }
   for (const t of targets) add('campaign', t.id, t.url, t.method);
+
+  const capi = await capiJob(db, { click, conversion, status, hashes });
+  if (capi) jobs.push(capi);
   return jobs;
 }
 
@@ -188,7 +232,7 @@ export async function applyConversion(pool, input, { via = 'postback', now = new
       await conversions.addHistory(tx, { conversionId: conv.id, from, to: input.status, via });
     }
 
-    const jobs = await buildOutgoingJobs(tx, { click, conversion: conv, status: input.status });
+    const jobs = await buildOutgoingJobs(tx, { click, conversion: conv, status: input.status, hashes: { ph: input.ph, em: input.em } });
     return { outcome: created ? 'created' : 'updated', conversionId: Number(conv.id), jobs, capOffer };
   });
 }

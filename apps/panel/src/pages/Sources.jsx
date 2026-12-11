@@ -4,7 +4,21 @@ import { api } from '../api.js';
 import { PLACEHOLDER_HELP, STATUSES } from '../fields.js';
 import MappingEditor from '../components/MappingEditor.jsx';
 import { useUser } from '../components/user.js';
-import { Button, Card, DataTable, ErrorBox, Field, Notice, PageHeader, StatusBadge, inputClass } from '../components/ui.jsx';
+import { Button, Card, CopyButton, DataTable, ErrorBox, Field, Notice, PageHeader, StatusBadge, inputClass } from '../components/ui.jsx';
+
+// Facebook ads: what to put in the ad's "URL parameters" box, and where each value goes.
+const FB_PARAMS = 'adset_id={{adset.id}}&ad_id={{ad.id}}&fb_campaign={{campaign.id}}&placement={{placement}}';
+const FB_TEMPLATE = {
+  name: 'Facebook',
+  type: 'facebook',
+  mapping: [
+    { param: 'adset_id', field: 'adset_id' },
+    { param: 'ad_id', field: 'creative_id' },
+    { param: 'fb_campaign', field: 'ad_campaign_id' },
+    { param: 'placement', field: 'sub_id_10' },
+  ],
+  postback_statuses: [],
+};
 
 function SourceForm({ initial, onDone }) {
   const qc = useQueryClient();
@@ -56,8 +70,19 @@ function SourceForm({ initial, onDone }) {
           <select className={inputClass} value={form.type} onChange={set('type')}>
             <option value="affiliate">Affiliate</option>
             <option value="network">Network</option>
+            <option value="facebook">Facebook ads</option>
           </select>
         </Field>
+        {form.type === 'facebook' && (
+          <div className="text-sm sm:col-span-2">
+            <div className="mb-1 font-medium">Paste into the ad&apos;s URL parameters box</div>
+            <div className="flex flex-wrap items-center gap-2">
+              <code className="break-all text-xs">{FB_PARAMS}</code>
+              <CopyButton text={FB_PARAMS} />
+            </div>
+            <div className="mt-1 text-xs text-slate-500">fbclid is added by Facebook and stored by itself.</div>
+          </div>
+        )}
         <div className="sm:col-span-2">
           <Field label="Parameter mapping" hint="What the affiliate puts in the link → where we store it. Parameters named like a field (utm_campaign, sub_id_3 …) map by themselves; the rest is kept in extra parameters.">
             <MappingEditor value={form.mapping} onChange={(mapping) => setForm({ ...form, mapping })} />
@@ -157,11 +182,18 @@ export default function Sources() {
 
   return (
     <div>
-      <PageHeader title="Sources (affiliates)">
+      <PageHeader title="Sources">
+        {admin && <Button variant="secondary" onClick={() => setEditing('facebook')}>New Facebook source</Button>}
         {admin && <Button onClick={() => setEditing('new')}>New source</Button>}
       </PageHeader>
       <ErrorBox error={q.error ?? remove.error} />
-      {editing && <SourceForm key={editing === 'new' ? 'new' : editing.id} initial={editing === 'new' ? null : editing} onDone={() => setEditing(null)} />}
+      {editing && (
+        <SourceForm
+          key={typeof editing === 'string' ? editing : editing.id}
+          initial={editing === 'new' ? null : editing === 'facebook' ? FB_TEMPLATE : editing}
+          onDone={() => setEditing(null)}
+        />
+      )}
       <DataTable columns={admin ? columns : columns.filter((c) => c.key !== 'actions' && c.key !== 'postback_url')} rows={q.data?.items} rowKey={(s) => s.id} empty="No sources yet." />
     </div>
   );

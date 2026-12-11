@@ -60,12 +60,21 @@ export async function runMonitors({ pool, alert, publish = () => {}, fetchImpl =
   return checked;
 }
 
-/** Incoming postback errors, click queue backlog and disk space. */
+/** Incoming postback errors, Facebook event errors, click queue backlog and disk space. */
 export async function runHealthAlerts({ pool, alert, clickQueue = null, diskPath = null, statfs = fs.statfs }) {
   const { rows } = await pool.query(
     `SELECT count(*)::int AS n FROM postback_in_log WHERE outcome = 'error' AND received_at > now() - interval '10 minutes'`,
   );
   if (rows[0].n > 20) await alert('incoming_errors', 'in', `${rows[0].n} incoming postback errors in the last 10 minutes.`);
+
+  // More than 10% of the Facebook events of the last hour failed (from 5 events on).
+  const capi = (await pool.query(
+    `SELECT count(*)::int AS n, count(*) FILTER (WHERE NOT ok)::int AS failed
+       FROM capi_log WHERE skipped IS NULL AND sent_at > now() - interval '1 hour'`,
+  )).rows[0];
+  if (capi.n >= 5 && capi.failed / capi.n > 0.1) {
+    await alert('capi_errors', 'capi', `${capi.failed} of ${capi.n} Facebook events failed in the last hour.`);
+  }
 
   if (clickQueue) {
     const waiting = await clickQueue.clicks.length();
