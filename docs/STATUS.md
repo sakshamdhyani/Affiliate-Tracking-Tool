@@ -36,7 +36,7 @@ works, and `npm run smoke:v02` passes against real Postgres, real Redis, the cli
 - **"5 attempts … about 9 hours"** is implemented as the first attempt plus 5 retries (1 min, 5 min, 30 min, 2 h, 6 h = 8 h 36 min), 6 attempts in total.
 - **Job id** is `<conversion>-<status>-<target type>-<target id>` (BullMQ forbids `:` in custom ids); finished jobs are kept 30 days so the id is not reused. A sale → rejected → sale cycle therefore sends the second "sale" only through Resend.
 - **Postback `payout=` is our revenue**; the affiliate's payout comes only from payout rules. The payout sent to the affiliate is the amount if `payable`, else 0.
-- **Revenue when the CRM sends none stays empty.** The plan says "else the offer's default revenue", but no `offers.default_revenue` column is in the v0.2 database changes (the spec has it for later). **Question for the owner:** add it now or leave it for the offer settings in v0.4?
+- **Revenue when the CRM sends none stays empty.** The plan says "else the offer's default revenue", but no `offers.default_revenue` column is in the v0.2 database changes (the spec has it for later). **Owner decision (2026-12-11): leave it for the offer settings in v0.4.**
 - **Profit** is not defined in the plan; the report uses confirmed revenue − payable payout, per currency (hold revenue is shown separately). Tell me if you want it computed differently.
 - Conversions count in the report on the day they were first recorded, by current status. Unique clicks = distinct IP + user agent per day.
 - Rule country is stored and compared but no geo exists before v0.3, so a rule with a country never matches yet.
@@ -56,7 +56,7 @@ On the Windows PC, Windows Application Control blocks the native file `@rolldown
 
 ## Next steps
 
-1. Answer the open questions above (offer default revenue, profit definition).
+1. Confirm the profit definition above (confirmed revenue − payable payout).
 2. Click through the v0.2 demo by hand in the panel, fix what shows.
 3. Tag `v0.2.0`, then start **v0.3 — Smart routing** (flows, filters, geo/device, bots, landings, uniqueness, simulation).
 
