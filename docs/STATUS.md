@@ -29,7 +29,10 @@ tests, the panel build and the three smoke scripts against running click, worker
 | Panel | Dashboard, Reports (replaces Daily report), Domains; offer cap and default revenue; retention and exchange rates in Settings |
 | Deploy | Caddy on-demand SSL, PM2 one click process per core minus one, Redis AOF (all untested) |
 
-### Decisions and assumptions in v0.4 — owner to confirm
+### Decisions and assumptions in v0.4
+
+**Confirmed by the owner (2026-12-11):** a full offer with no alternative is skipped (404 if the flow has no other offer); saving a rate converts the covered conversions again and a currency with no rate counts as 0; revenue, EPC and profit use confirmed money only and bots are not counted as clicks; the reporting time zone is changed only through `.env`. Details below; points beyond these are my assumptions.
+
 
 - **Owner decisions (2026-12-11):** exchange rates are typed in by hand until a provider is chosen; offer default revenue is an amount plus a currency; server-only checks wait.
 - A rate applies from its date until the next entry. Saving or deleting one converts the conversions it covers again. A currency with no rate counts as 0 in reports and is listed in Settings. An amount without a currency is INR.
@@ -135,7 +138,7 @@ On the Windows PC, Windows Application Control blocks the native file `@rolldown
 
 1. On the Mac: `git pull`, `npm install`, `npm run migrate`, start click, API, worker and panel, and click through Dashboard, Reports, Domains, offer caps and exchange rates.
 2. Run the load test (`tests/load/k6.js`) and time a 30-day report with realistic data.
-3. Confirm the v0.4 decisions above, then tag `v0.4.0`.
+3. When the checks in 1 and 2 pass, tag `v0.4.0`.
 4. Get GeoLite2 files (owner's MaxMind account) and try real country/ISP routing; hand-click the flow editor.
 5. Then **v0.5 — Team**.
 
