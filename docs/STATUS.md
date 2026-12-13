@@ -1,6 +1,6 @@
 # Project status
 
-_Last updated: 2026-12-13 — v1.5 Keitaro-style panel part 1 built (dark theme, icon menu, dashboard, stats lists; not clicked through yet); v1.4 Facebook at scale built (connect many accounts from one token, saved pixels, CPL, 20-minute import); v1.3 campaign archive/clone/delete added (spec gap), first deployment on a DigitalOcean droplet works; earlier: v1.2 daily roll-up built and measured: little gain on generated data, see below; v1.1 partly done (what needs no real traffic); v1.0 not verified against Facebook; full test suite green on the Mac (227 passed, 3 skipped)._
+_Last updated: 2026-12-13 — v1.6 pop-up forms with tabs built (not clicked through); v1.5 Keitaro-style panel part 1 built (dark theme, icon menu, dashboard, stats lists; not clicked through yet); v1.4 Facebook at scale built (connect many accounts from one token, saved pixels, CPL, 20-minute import); v1.3 campaign archive/clone/delete added (spec gap), first deployment on a DigitalOcean droplet works; earlier: v1.2 daily roll-up built and measured: little gain on generated data, see below; v1.1 partly done (what needs no real traffic); v1.0 not verified against Facebook; full test suite green on the Mac (227 passed, 3 skipped)._
 
 ## Source documents
 
@@ -14,7 +14,16 @@ https://claude.ai/artifact/VrGatXc6tfzCN4j75eWSMc. If they change, update the co
 
 Working rule: **follow the release plan exactly, one release at a time. Do not add features from later releases.**
 
-## Where we are: v1.5 "Keitaro-style panel, part 1" (built; not clicked through in a browser)
+## Where we are: v1.6 "Keitaro-style panel, part 2" (built; not clicked through in a browser)
+
+Owner's request 2026-12-13 (phase C). Plan: last section of [`release-plan.md`](release-plan.md). Panel only, no API or database change. T-1601, T-1602 in `apps/panel/src/components/Modal.test.js`; panel build passes.
+
+- Offer, Landing page, Source and Campaign forms open in a pop-up (Esc, × or a click outside closes it) with tabs: Offer Main/Settings; Landing Main/Offer link (copyable `<a href="{offer}">` snippet); Source Main/Postback (test postback moved there); Campaign Main/Settings, and after saving also Flows/Postbacks/Facebook events.
+- All tabs stay mounted, so typing survives tab switching; a required field left empty on a hidden tab switches to that tab.
+- **Not verified:** nobody opened the pop-ups. Check each of the four, including saving and the flow editor inside the Campaign pop-up.
+- **Not in:** Affiliate Networks, groups, offer countries and redirect types, Trends (phase D).
+
+## Earlier: v1.5 "Keitaro-style panel, part 1"
 
 Owner's request 2026-12-13: make the panel look and work like Keitaro. Plan: last section of [`release-plan.md`](release-plan.md). `npm test` 259 passed, 3 skipped (T-1501 … T-1506 in `apps/panel/src/lib/stats.test.js`, T-1507 in `tests/api/panelstats.test.js`); panel build passes. No API or database change.
 

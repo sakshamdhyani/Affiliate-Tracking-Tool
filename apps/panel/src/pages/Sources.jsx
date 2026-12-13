@@ -1,3 +1,4 @@
+import { TabbedModal, Tab } from '../components/Modal.jsx';
 import { useState } from 'react';
 import StatsTable from '../components/StatsTable.jsx';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -54,16 +55,16 @@ function SourceForm({ initial, onDone }) {
     });
 
   return (
-    <Card className="mb-4">
-      <h2 className="mb-3 font-medium">{editing ? `Edit source #${initial.id}` : 'New source'}</h2>
+    <TabbedModal title={editing ? `Edit source #${initial.id}` : 'New source'} names={['Main', 'Postback']} onClose={onDone}>
       <ErrorBox error={save.error} />
       <form
-        className="grid gap-3 sm:grid-cols-2"
+        className="space-y-3"
         onSubmit={(e) => {
           e.preventDefault();
           save.mutate();
         }}
       >
+        <Tab name="Main">
         <Field label="Name">
           <input className={inputClass} required value={form.name} onChange={set('name')} />
         </Field>
@@ -89,6 +90,8 @@ function SourceForm({ initial, onDone }) {
             <MappingEditor value={form.mapping} onChange={(mapping) => setForm({ ...form, mapping })} />
           </Field>
         </div>
+        </Tab>
+        <Tab name="Postback">
         <div className="sm:col-span-2">
           <Field label="Postback URL to the affiliate" hint={`Placeholders: ${PLACEHOLDER_HELP}`}>
             <input className={inputClass} placeholder="https://tracker.example.com/postback?clickid={external_id}&status={status}&payout={payout}" value={form.postback_url} onChange={set('postback_url')} />
@@ -113,7 +116,8 @@ function SourceForm({ initial, onDone }) {
           <input type="checkbox" checked={form.active} onChange={(e) => setForm({ ...form, active: e.target.checked })} />
           Active (untick to stop sending postbacks to this source)
         </label>
-        <div className="flex items-end gap-2 sm:col-span-2">
+        </Tab>
+        <div className="flex items-end gap-2">
           <Button type="submit" disabled={save.isPending}>
             {save.isPending ? 'Saving…' : 'Save'}
           </Button>
@@ -123,6 +127,7 @@ function SourceForm({ initial, onDone }) {
         </div>
       </form>
       {editing && (
+        <Tab name="Postback" grid={false}>
         <div className="mt-4 border-t border-slate-200 pt-3">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm font-medium">Send test postback (saved URL, click ID TEST123)</span>
@@ -146,8 +151,9 @@ function SourceForm({ initial, onDone }) {
             </div>
           )}
         </div>
+        </Tab>
       )}
-    </Card>
+    </TabbedModal>
   );
 }
 

@@ -1,3 +1,4 @@
+import { TabbedModal, Tab, tabNamesForCampaign } from '../components/Modal.jsx';
 import { useState } from 'react';
 import StatsTable from '../components/StatsTable.jsx';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -115,21 +116,21 @@ function CampaignForm({ initial, domains, offers, sources, onDone }) {
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
 
   return (
-    <Card className="mb-4">
-      <h2 className="mb-3 font-medium">{editing ? `Edit campaign #${initial.id}` : 'New campaign'}</h2>
+    <TabbedModal title={editing ? `Edit campaign #${initial.id}` : 'New campaign'} names={tabNamesForCampaign(editing)} onClose={onDone}>
       <ErrorBox error={save.error} />
       {tracking.length === 0 && (
         <Notice tone="warn">
           No tracking domain yet. On the server run <code>npm run domain:add -- track.yourdomain.com</code>.
         </Notice>
       )}
-            <form
-        className="grid gap-3 sm:grid-cols-2"
+      <form
+        className="space-y-3"
         onSubmit={(e) => {
           e.preventDefault();
           save.mutate();
         }}
       >
+        <Tab name="Main">
         <Field label="Name">
           <input className={inputClass} required value={form.name} onChange={set('name')} />
         </Field>
@@ -155,6 +156,33 @@ function CampaignForm({ initial, domains, offers, sources, onDone }) {
             </select>
           </Field>
         )}
+        <Field label="Source (affiliate)" hint="Its parameter mapping and postback URL apply to this campaign.">
+          <select className={inputClass} value={form.source_id} onChange={set('source_id')}>
+            <option value="">No source</option>
+            {sources.map((src) => (
+              <option key={src.id} value={src.id}>{src.name}</option>
+            ))}
+          </select>
+        </Field>
+        {admin && (
+          <Field label="Owner" hint="A media buyer sees only the campaigns they own.">
+            <select className={inputClass} value={form.owner_user_id} onChange={set('owner_user_id')}>
+              {(owners.data?.items ?? [{ id: user.id, email: user.email, role: 'admin' }])
+                .filter((u) => u.role !== 'affiliate')
+                .map((u) => (
+                  <option key={u.id} value={u.id}>{u.email} ({u.role})</option>
+                ))}
+            </select>
+          </Field>
+        )}
+        <Field label="Status">
+          <select className={inputClass} value={form.status} onChange={set('status')}>
+            <option value="active">Active</option>
+            <option value="paused">Paused (link answers 404)</option>
+          </select>
+        </Field>
+        </Tab>
+        <Tab name="Settings">
         <Field label="Flow rotation">
           <select className={inputClass} value={form.rotation} onChange={set('rotation')}>
             <option value="position">By position (first matching flow)</option>
@@ -176,25 +204,6 @@ function CampaignForm({ initial, domains, offers, sources, onDone }) {
         <label className="flex items-center gap-2 self-end pb-2 text-sm">
           <input type="checkbox" checked={form.sticky} onChange={(e) => setForm({ ...form, sticky: e.target.checked })} /> Sticky: a returning visitor gets the same flow and offer
         </label>
-        <Field label="Source (affiliate)" hint="Its parameter mapping and postback URL apply to this campaign.">
-          <select className={inputClass} value={form.source_id} onChange={set('source_id')}>
-            <option value="">No source</option>
-            {sources.map((src) => (
-              <option key={src.id} value={src.id}>{src.name}</option>
-            ))}
-          </select>
-        </Field>
-        {admin && (
-          <Field label="Owner" hint="A media buyer sees only the campaigns they own.">
-            <select className={inputClass} value={form.owner_user_id} onChange={set('owner_user_id')}>
-              {(owners.data?.items ?? [{ id: user.id, email: user.email, role: 'admin' }])
-                .filter((u) => u.role !== 'affiliate')
-                .map((u) => (
-                  <option key={u.id} value={u.id}>{u.email} ({u.role})</option>
-                ))}
-            </select>
-          </Field>
-        )}
         <Field label="Cost of this traffic" hint="Changing it affects new data only.">
           <select className={inputClass} required value={form.cost_mode} onChange={set('cost_mode')}>
             <option value="" disabled>Choose…</option>
@@ -221,17 +230,12 @@ function CampaignForm({ initial, domains, offers, sources, onDone }) {
             </div>
           </Field>
         )}
-        <Field label="Status">
-          <select className={inputClass} value={form.status} onChange={set('status')}>
-            <option value="active">Active</option>
-            <option value="paused">Paused (link answers 404)</option>
-          </select>
-        </Field>
         <div className="sm:col-span-2">
           <Field label="Mapping override (optional)" hint="Wins over the source's mapping for the same parameter.">
             <MappingEditor value={form.mapping} onChange={(mapping) => setForm({ ...form, mapping })} />
           </Field>
         </div>
+        </Tab>
         <div className="flex items-end gap-2">
           <Button type="submit" disabled={save.isPending}>
             {save.isPending ? 'Saving…' : 'Save'}
@@ -241,10 +245,10 @@ function CampaignForm({ initial, domains, offers, sources, onDone }) {
           </Button>
         </div>
       </form>
-      {editing && <FlowEditor campaign={initial} />}
-      {editing && <CampaignPostbacks campaignId={initial.id} />}
-      {editing && <Capi campaignId={initial.id} />}
-    </Card>
+      {editing && <Tab name="Flows" grid={false}><FlowEditor campaign={initial} /></Tab>}
+      {editing && <Tab name="Postbacks" grid={false}><CampaignPostbacks campaignId={initial.id} /></Tab>}
+      {editing && <Tab name="Facebook events" grid={false}><Capi campaignId={initial.id} /></Tab>}
+    </TabbedModal>
   );
 }
 

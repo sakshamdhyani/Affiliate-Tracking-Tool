@@ -1,8 +1,9 @@
+import { TabbedModal, Tab, offerLinkSnippet } from '../components/Modal.jsx';
 import { useState } from 'react';
 import StatsTable from '../components/StatsTable.jsx';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api.js';
-import { Button, Card, DataTable, ErrorBox, Field, Notice, PageHeader, inputClass } from '../components/ui.jsx';
+import { Button, CopyButton, DataTable, ErrorBox, Field, Notice, PageHeader, inputClass } from '../components/ui.jsx';
 
 function LandingForm({ initial, onDone }) {
   const qc = useQueryClient();
@@ -22,10 +23,10 @@ function LandingForm({ initial, onDone }) {
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['landings'] }); onDone(); },
   });
   return (
-    <Card className="mb-4">
-      <h2 className="mb-3 font-medium">{initial ? `Edit landing #${initial.id}` : 'New landing'}</h2>
+    <TabbedModal title={initial ? `Edit landing #${initial.id}` : 'New landing'} names={['Main', 'Offer link']} onClose={onDone}>
       <ErrorBox error={save.error} />
-      <form className="grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+      <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+        <Tab name="Main">
         <Field label="Name"><input className={inputClass} required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
         <Field label="Type">
           <select className={inputClass} value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })}>
@@ -46,12 +47,20 @@ function LandingForm({ initial, onDone }) {
             </Field>
           </div>
         )}
+        </Tab>
+        <Tab name="Offer link" grid={false}>
+          <p className="mb-2 text-sm">Put <code>{'{offer}'}</code> where the page links to the offer. The tracker replaces it with a link that records the landing click and then opens the offer.</p>
+          <div className="mb-1 text-xs text-slate-500">HTML button for an uploaded page:</div>
+          <div className="mb-3 flex flex-wrap items-center gap-2"><code className="break-all rounded bg-slate-100 px-2 py-1 text-xs">{offerLinkSnippet()}</code><CopyButton text={offerLinkSnippet()} /></div>
+          <div className="mb-1 text-xs text-slate-500">For a redirect landing, in the URL:</div>
+          <code className="break-all rounded bg-slate-100 px-2 py-1 text-xs">https://lp.example.com/?next={'{offer}'}</code>
+        </Tab>
         <div className="flex gap-2">
           <Button type="submit" disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save'}</Button>
           <Button variant="secondary" onClick={onDone}>Cancel</Button>
         </div>
       </form>
-    </Card>
+    </TabbedModal>
   );
 }
 

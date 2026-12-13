@@ -1272,3 +1272,41 @@ No new data is stored; this is presentation on top of the reports the tracker al
 | T-1506 | CSV export of the shown rows and columns quotes cells that could run as spreadsheet formulas |
 | T-1507 | Report queries grouped by campaign, offer, landing, source and hour all add up to the ungrouped totals; a buyer without the revenue switch gets no money fields from any of them |
 | T-1508 | The production panel build succeeds |
+
+## v1.6 — Keitaro-style panel, part 2: pop-up forms with tabs, landing offer-link snippet (owner's request 2026-12-13)
+
+### Goal
+
+Creating or editing a campaign, offer, landing page or source opens a pop-up window with tabs, like Keitaro, instead of
+a long form pushed into the page. A landing page gets a tab that shows the exact link to put on its button. No server
+change: the same API calls as before.
+
+### Scope
+
+**In:**
+1. A **pop-up window** (Esc, the × button or a click outside closes it; the page behind does not scroll) with a **tab bar**, used by the four forms.
+2. Tabs: **Offer** Main / Settings; **Landing page** Main / Offer link; **Source** Main / Postback (the test-postback box moves to this tab); **Campaign** Main / Settings / Flows / Postbacks / Facebook events (the last three only after the campaign is saved).
+3. **Offer link tab** of a landing page: the link to use on the page's button (`{offer}`), a ready HTML snippet to copy, and for a ZIP page the reminder to use it as the `href`.
+4. One Save button for the whole form. If a required field on another tab is empty, the pop-up switches to that tab.
+
+**Not in (later parts):** Affiliate Networks, groups, offer countries and redirect types, Trends, saving a form half-filled.
+
+### Technical design
+
+- `components/Modal.jsx`: `Modal`, `TabbedModal`, `Tab`. All tabs stay mounted (hidden with CSS), so nothing typed is lost when switching tabs; `Tab` switches to itself when the browser reports one of its fields invalid.
+- Forms keep their state and API calls; only the layout changes.
+
+### Acceptance criteria
+
+- Each of the four forms opens in a pop-up with the tabs above; Save and Cancel work; Esc closes.
+- Typing in one tab, switching to another and back keeps the text.
+- Saving with an empty required field on a hidden tab shows that tab, not a silent failure.
+- The campaign pop-up shows Flows, Postbacks and Facebook events only for a saved campaign.
+
+### Test cases
+
+| ID | Case |
+| --- | --- |
+| T-1601 | A new campaign shows the tabs Main and Settings; a saved campaign also shows Flows, Postbacks and Facebook events |
+| T-1602 | The offer-link snippet for a landing page uses `{offer}` as the link and the given button text |
+| T-1603 | The production panel build succeeds |

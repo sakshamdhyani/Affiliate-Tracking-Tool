@@ -190,4 +190,4 @@ partition job arrives in v0.4).
 ## Roadmap
 
 v0.1 Walking skeleton → v0.2 Affiliate-ready → v0.3 Smart routing → v0.4 Ready for full traffic → v0.5 Team →
-v1.0 Facebook → v1.1 Polish → v1.2 Roll-up → v1.3 Housekeeping → v1.4 Facebook at scale → v1.5 Keitaro-style panel, part 1 (this). One release at a time; nothing from a later release is built early.
+v1.0 Facebook → v1.1 Polish → v1.2 Roll-up → v1.3 Housekeeping → v1.4 Facebook at scale → v1.5 Keitaro-style panel, part 1 → v1.6 part 2: pop-up forms (this). One release at a time; nothing from a later release is built early.

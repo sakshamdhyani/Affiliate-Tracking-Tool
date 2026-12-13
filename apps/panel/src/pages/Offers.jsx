@@ -1,3 +1,4 @@
+import { TabbedModal, Tab } from '../components/Modal.jsx';
 import { useState } from 'react';
 import StatsTable from '../components/StatsTable.jsx';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -55,8 +56,7 @@ function OfferForm({ initial, offers, onDone }) {
   });
 
   return (
-    <Card className="mb-4">
-      <h2 className="mb-3 font-medium">{editing ? `Edit offer #${initial.id}` : 'New offer'}</h2>
+    <TabbedModal title={editing ? `Edit offer #${initial.id}` : 'New offer'} names={['Main', 'Settings']} onClose={onDone}>
       <ErrorBox error={save.error} />
       {notes.map((n) => (
         <Notice key={n} tone="warn">
@@ -70,12 +70,13 @@ function OfferForm({ initial, offers, onDone }) {
       )}
       {notes.length === 0 && (
         <form
-          className="grid gap-3 sm:grid-cols-2"
+          className="space-y-3"
           onSubmit={(e) => {
             e.preventDefault();
             save.mutate();
           }}
         >
+          <Tab name="Main">
           <Field label="Name">
             <input className={inputClass} required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
           </Field>
@@ -101,6 +102,8 @@ function OfferForm({ initial, offers, onDone }) {
               </Field>
             </div>
           )}
+          </Tab>
+          <Tab name="Settings">
           {revenue && (
           <Field label="Default revenue (optional)" hint="Used when the CRM's postback has no payout.">
             <div className="flex gap-2">
@@ -125,7 +128,8 @@ function OfferForm({ initial, offers, onDone }) {
               ))}
             </select>
           </Field>
-          <div className="flex gap-2 sm:col-span-2">
+          </Tab>
+          <div className="flex gap-2">
             <Button type="submit" disabled={save.isPending}>
               {save.isPending ? 'Saving…' : 'Save'}
             </Button>
@@ -135,7 +139,7 @@ function OfferForm({ initial, offers, onDone }) {
           </div>
         </form>
       )}
-    </Card>
+    </TabbedModal>
   );
 }
 
