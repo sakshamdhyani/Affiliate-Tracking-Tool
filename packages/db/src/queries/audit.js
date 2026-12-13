@@ -10,6 +10,7 @@ const SOURCES = {
   fb_pixel: 'SELECT id, pixel_id, name, token_encrypted FROM fb_pixels WHERE id = $1',
   fb_settings: "SELECT value AS api_version FROM settings WHERE key = 'fb_api_version'",
   offer: 'SELECT * FROM offers WHERE id = $1',
+  network: 'SELECT * FROM networks WHERE id = $1',
   landing: 'SELECT * FROM landings WHERE id = $1',
   flow: `SELECT f.*, (SELECT jsonb_agg(jsonb_build_object('landing_id', t.landing_id, 'offer_id', t.offer_id, 'weight', t.weight) ORDER BY t.id)
            FROM flow_targets t WHERE t.flow_id = f.id) AS targets FROM flows f WHERE f.id = $1`,

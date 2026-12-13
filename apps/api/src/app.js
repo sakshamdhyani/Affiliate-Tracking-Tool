@@ -11,6 +11,7 @@ import { portalRouter } from './routes/portal.js';
 import { backupsRouter, capiRouter, facebookRouter } from './routes/facebook.js';
 import { alertsRouter, auditRouter, monitorsRouter, usersRouter } from './routes/team.js';
 import { HttpError, errorHandler, requestId } from './lib/http.js';
+import { groupsRouter, networksRouter } from './routes/networks.js';
 import { offersRouter } from './routes/offers.js';
 import { campaignsRouter } from './routes/campaigns.js';
 import { clicksRouter, conversionsRouter, postbacksRouter, reportsRouter } from './routes/logs.js';
@@ -103,6 +104,8 @@ export function createApiApp({
   api.use('/bots', adminOnly, botsRouter({ pool }));
   api.use('/meta', metaRouter());
   api.use('/', flowsRouter({ pool, kv, geo })); // /campaigns/:id/flows, /flows/:id, /campaigns/:id/simulate
+  api.use('/networks', adminWrites, networksRouter({ pool }));
+  api.use('/groups', adminWrites, groupsRouter({ pool }));
   api.use('/sources', adminWrites, sourcesRouter({ pool, send: sendOut }));
   api.use('/payout-rules', adminWrites, payoutRulesRouter({ pool }));
   api.use('/conversion-types', adminWrites, conversionTypesRouter({ pool }));

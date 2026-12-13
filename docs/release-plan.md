@@ -1310,3 +1310,55 @@ change: the same API calls as before.
 | T-1601 | A new campaign shows the tabs Main and Settings; a saved campaign also shows Flows, Postbacks and Facebook events |
 | T-1602 | The offer-link snippet for a landing page uses `{offer}` as the link and the given button text |
 | T-1603 | The production panel build succeeds |
+
+## v1.7 — Keitaro-style panel, part 3: Affiliate Networks, groups, offer fields, Trends (owner's request 2026-12-13)
+
+### Goal
+
+Offers come from an **affiliate network** (the company whose offers you promote), as in Keitaro, and can be sorted into
+**groups**. An offer says which countries it runs in and how the visitor is sent to it. A **Trends** screen shows how the
+numbers move day by day. Until now the tracker's "Sources" mixed traffic sources and networks; this release separates
+the offer side. Sources stay as they are.
+
+### Scope
+
+**In:**
+1. **Affiliate Networks** (admin creates and edits; admins and buyers can pick one): name, **offer parameters** (for example `subid={subid}&sub1={campaign_id}`, added to the end of the URL of every redirect offer of that network when a visitor is sent), notes. A screen in the menu with a stats list (same period, columns and totals as other lists; the numbers of a network are the sum of its offers'). Deleting a network leaves its offers without one.
+2. **Offer fields:** network, **countries** (ISO codes, information and filtering in the list; not used for routing, filters in flows do that), **redirect type** for redirect offers: 302 (default), 301, meta refresh, JavaScript.
+3. **Groups** for campaigns, offers, landing pages and sources: a free-text name, set by an admin only; a group filter and a Group column in each list.
+4. **Trends:** a screen with a chart and a table of one metric by day (or by hour) for the top 5 values of one dimension (campaign, offer, landing page, source, country, network; network is the sum of its offers), for a chosen period.
+
+**Not in (later parts):** media buyers setting groups, routing by an offer's countries, a postback URL per network, per-network payout rules, saving Trends reports.
+
+### Technical design
+
+- Migration `0011`: table `networks (id, name unique, offer_parameters, notes, created_at, updated_at)`; `offers.network_id` (set null on delete), `offers.countries text[]`, `offers.redirect_type` (`302|301|meta|js`, check constraint); table `entity_groups (entity, entity_id, name)` with primary key (entity, entity_id), entity one of campaign, offer, landing, source. Groups live in their own table so no existing query or API shape changes; the panel joins them to lists by ID. Rows of deleted records are ignored when read.
+- `packages/core/src/redirect.js`: `withParams(url, params)` appends the network's parameters (before any `#`, `?` or `&` as needed, nothing if empty or already present as a whole) and `redirectResponse(type, url)` returns status, headers and body. The click server uses it for offers only; routing, caps, redirect flows and landing redirects are unchanged. Placeholders in the parameters are filled like those in the URL.
+- The click server's offer list (`listForRouting`) gives each redirect offer its final URL (own URL + network parameters) and redirect type; the click path is not given an extra query.
+- API: `GET/POST/PUT/DELETE /api/networks` (reads for all panel users, writes admin only; audited), `GET /api/groups`, `PUT /api/groups/:entity/:id` (admin; empty name removes the group). Offer routes take `network_id`, `countries`, `redirect_type`.
+- Trends use one `POST /api/reports/query` grouped by `day` (or `hour`) and the dimension; the panel keeps the top 5 values by clicks. Network is not a report field: its numbers are worked out in the panel from the offer numbers and each offer's network (the report tables are not changed).
+- Redirect pages for meta and JavaScript escape the URL (HTML attribute / JSON with `<` escaped), and only http(s) URLs are ever sent.
+
+### Acceptance criteria
+
+- An offer of a network with parameters sends the visitor to its URL plus the parameters, with placeholders filled (the subid arrives at the network); an offer without a network, or a network without parameters, sends the URL unchanged.
+- Each redirect type behaves: 302 and 301 give that status and a `Location`; meta and JavaScript give a 200 page that goes to the URL; a URL with quotes, `<`, or `</script>` cannot break out of the page.
+- Groups can be set by an admin only, shown and filtered in the four lists, and deleting the record does not break the lists.
+- Deleting a network keeps its offers. A buyer can read networks but not change them.
+- Trends show the top 5 values with their per-day numbers; a buyer without the revenue switch gets no money metrics.
+
+### Test cases
+
+| ID | Case |
+| --- | --- |
+| T-1701 | `withParams` appends with `?` or `&`, keeps a `#` fragment last, and leaves the URL alone when the parameters are empty |
+| T-1702 | `redirectResponse` gives 302 / 301 with `Location`, and a 200 page for meta and JavaScript that escapes hostile URLs |
+| T-1703 | Network CRUD: admin creates, edits and deletes; a buyer can read but not write; deleting leaves the offers (network null) |
+| T-1704 | Offer with a network and parameters redirects to URL + parameters with the subid filled in (click server) |
+| T-1705 | Each redirect type of an offer produces the right answer on a real click |
+| T-1706 | Offer validation: bad redirect type, bad country code and unknown network are rejected |
+| T-1707 | Groups: admin sets, changes and removes; a buyer gets 403; a deleted record's group is ignored |
+| T-1708 | Network audit entries are written; the migration goes up, down and up |
+| T-1709 | Trends helper picks the top 5 and fills missing days with zeros |
+| T-1710 | The production panel build succeeds |
+| T-1711 | Rolling offers up to their network sums the rows and works the ratios out from the sums |

@@ -20,7 +20,7 @@ const RULES = [
   ['PUT', '/campaigns/:n/flows/order', 'flow_order', 'update', 1],
   ['PUT', '/flows/:n', 'flow', 'update', 1],
   ['DELETE', '/flows/:n', 'flow', 'delete', 1],
-  ...['offers:offer', 'landings:landing', 'sources:source', 'payout-rules:payout_rule', 'domains:domain', 'monitors:monitor', 'reports/saved:saved_report']
+  ...['offers:offer', 'networks:network', 'landings:landing', 'sources:source', 'payout-rules:payout_rule', 'domains:domain', 'monitors:monitor', 'reports/saved:saved_report']
     .flatMap((pair) => {
       const [path, entity] = pair.split(':');
       return [
@@ -29,6 +29,7 @@ const RULES = [
         ['DELETE', `/${path}/:n`, entity, 'delete', 1],
       ];
     }),
+  ['PUT', '/groups/(?:campaign|offer|landing|source)/:n', 'group', 'update', 1],
   ['POST', '/offers/:n/upload', 'offer', 'upload', 1],
   ['POST', '/offers/:n/restore', 'offer', 'update', 1],
   ['POST', '/landings/:n/upload', 'landing', 'upload', 1],

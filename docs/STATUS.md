@@ -1,6 +1,6 @@
 # Project status
 
-_Last updated: 2026-12-13 — v1.6 pop-up forms with tabs built (not clicked through); v1.5 Keitaro-style panel part 1 built (dark theme, icon menu, dashboard, stats lists; not clicked through yet); v1.4 Facebook at scale built (connect many accounts from one token, saved pixels, CPL, 20-minute import); v1.3 campaign archive/clone/delete added (spec gap), first deployment on a DigitalOcean droplet works; earlier: v1.2 daily roll-up built and measured: little gain on generated data, see below; v1.1 partly done (what needs no real traffic); v1.0 not verified against Facebook; full test suite green on the Mac (227 passed, 3 skipped)._
+_Last updated: 2026-12-13 — v1.7 networks, groups, offer fields, Trends built (not clicked through); v1.6 pop-up forms with tabs built (not clicked through); v1.5 Keitaro-style panel part 1 built (dark theme, icon menu, dashboard, stats lists; not clicked through yet); v1.4 Facebook at scale built (connect many accounts from one token, saved pixels, CPL, 20-minute import); v1.3 campaign archive/clone/delete added (spec gap), first deployment on a DigitalOcean droplet works; earlier: v1.2 daily roll-up built and measured: little gain on generated data, see below; v1.1 partly done (what needs no real traffic); v1.0 not verified against Facebook; full test suite green on the Mac (227 passed, 3 skipped)._
 
 ## Source documents
 
@@ -14,7 +14,18 @@ https://claude.ai/artifact/VrGatXc6tfzCN4j75eWSMc. If they change, update the co
 
 Working rule: **follow the release plan exactly, one release at a time. Do not add features from later releases.**
 
-## Where we are: v1.6 "Keitaro-style panel, part 2" (built; not clicked through in a browser)
+## Where we are: v1.7 "Keitaro-style panel, part 3" (built; not clicked through in a browser)
+
+Owner's request 2026-12-13 (phase D). Plan: last section of [`release-plan.md`](release-plan.md). `npm test` 271 passed, 3 skipped (T-1701, T-1702 in `packages/core/test/redirect.test.js`; T-1703 … T-1708 in `tests/api/networks.test.js`; T-1709, T-1711 in `apps/panel/src/lib/stats.test.js`); migration 0011 down → up works; panel build passes.
+
+- **Affiliate networks** (menu: Affiliate networks): admin creates/edits/deletes; buyers read. A network's *offer parameters* (e.g. `subid={subid}`) are added to the URL of each of its redirect offers when the visitor is sent. The screen shows each network's numbers (sum of its offers) for a period.
+- **Offer fields:** network, countries (information only; flows still route by country), redirect type 302 / 301 / meta refresh / JavaScript.
+- **Groups** for campaigns, offers, landing pages, sources: a Group column and filter in each list; only an admin sets one (click the group cell; a prompt box asks for the name, empty removes it). Stored in `entity_groups`, no change to the existing APIs.
+- **Trends** (Reports ▸ Trends): top 5 values of campaign / offer / landing page / source / country / network over days or hours, any of clicks, UC, conversions, cost, revenue, profit.
+- **Not verified:** nobody looked at the new screens; the redirect pages meta/js were tested on the click server but not in a real browser; the network parameters were not tried against a real network.
+- **Not in:** buyers setting groups, routing by an offer's countries, a postback URL per network, saving Trends reports.
+
+## Earlier: v1.6 "Keitaro-style panel, part 2"
 
 Owner's request 2026-12-13 (phase C). Plan: last section of [`release-plan.md`](release-plan.md). Panel only, no API or database change. T-1601, T-1602 in `apps/panel/src/components/Modal.test.js`; panel build passes.
 

@@ -78,3 +78,34 @@ describe('v1.5 panel helpers', () => {
     expect(csv.split('\n')).toEqual(['Name,Clicks,CR', `"'=HYPERLINK(""x"")",5,`, '"Hello, ""world""",0,0.5', '-5,1,1', "'+cmd,1,1", '']);
   });
 });
+
+import { rollUp } from './stats.js';
+import { axisOf, trendSeries } from './trends.js';
+
+describe('v1.7 panel helpers', () => {
+  it('T-1709: trends keep the top 5 by clicks and fill missing days with zeros', () => {
+    const item = (day, key, name, clicks, extra = {}) => ({ keys: [day, key], names: [day, name], clicks, conversions: clicks / 10, ...extra });
+    const items = [
+      item('2026-12-01', 1, 'A', 10), item('2026-12-03', 1, 'A', 5),
+      ...[2, 3, 4, 5, 6, 7].map((k) => item('2026-12-02', k, `N${k}`, k)),
+    ];
+    const t = trendSeries(items, { by: 'day', from: '2026-12-01', to: '2026-12-03', metric: 'clicks' });
+    expect(t.axis).toEqual(['2026-12-01', '2026-12-02', '2026-12-03']);
+    expect(t.series.map((s) => s.name)).toEqual(['A', 'N7', 'N6', 'N5', 'N4']);
+    expect(t.series[0].values).toEqual([10, 0, 5]);
+    expect(t.series[1].values).toEqual([0, 7, 0]);
+    expect(trendSeries(items, { by: 'day', from: '2026-12-01', to: '2026-12-03', metric: 'conversions', top: 1 }).series[0].values).toEqual([1, 0, 0.5]);
+    expect(axisOf('hour').length).toBe(24);
+    // Rows outside the period and rows the label drops are left out.
+    const mapped = trendSeries(items, { by: 'day', from: '2026-12-01', to: '2026-12-01', metric: 'clicks', label: (k) => (k === 1 ? 'Net' : null) });
+    expect(mapped.series).toEqual([{ name: 'Net', values: [10] }]);
+  });
+
+  it('T-1711: rolling offers up to their network sums the rows and works the ratios out from the sums', () => {
+    const row = (network_id, clicks, unique_clicks, leads) => ({ network_id, clicks, unique_clicks, leads, sales: 0 });
+    const r = rollUp([row(1, 100, 80, 4), row(1, 100, 20, 0), row(null, 5, 5, 1)], (x) => x.network_id);
+    expect(r.get(1)).toMatchObject({ clicks: 200, unique_clicks: 100, conversions: 4, cr: 0.04 });
+    expect(r.get(null)).toMatchObject({ clicks: 5, conversions: 1 });
+    expect([...r.keys()]).toEqual([1, null]);
+  });
+});

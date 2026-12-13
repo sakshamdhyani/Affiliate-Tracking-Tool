@@ -33,12 +33,14 @@ const MENU = [
   { to: '/campaigns', label: 'Campaigns', icon: 'target' },
   { to: '/landings', label: 'Landing pages', icon: 'file' },
   { to: '/offers', label: 'Offers', icon: 'tag' },
+  { to: '/networks', label: 'Affiliate networks', icon: 'grid' },
   { to: '/sources', label: 'Sources', icon: 'route' },
   {
     label: 'Reports',
     icon: 'chart',
     children: [
       { to: '/report', label: 'Report builder' },
+      { to: '/trends', label: 'Trends' },
       { to: '/clicks', label: 'Click log' },
       { to: '/conversions', label: 'Conversions log' },
       { to: '/postbacks', label: 'Incoming postbacks' },

@@ -1,10 +1,11 @@
 // A list with stats of a period (release plan v1.5): period, search, sort, column picker, totals row, paging, CSV.
 import { useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api.js';
 import { num, rupees, today } from '../format.js';
 import { PERIODS, mergeStats, periodRange, sortRows, toCsv, totalsOf } from '../lib/stats.js';
 import { Button, ErrorBox, inputClass } from './ui.jsx';
+import { useUser } from './user.js';
 
 const pct = (v) => (v === null || v === undefined ? '—' : `${(v * 100).toFixed(2)}%`);
 const money = (v) => (v === null || v === undefined ? '—' : rupees(v));
@@ -46,6 +47,9 @@ function useSaved(key, fallback) {
  * groupBy: the report field that matches the rows' id; kind 'landing' also shows LP columns.
  */
 export default function StatsTable({ name, columns, rows, groupBy, kind, rowKey, empty, toolbar }) {
+  const qc = useQueryClient();
+  const admin = useUser()?.role === 'admin';
+  const [group, setGroup] = useState('');
   const [period, setPeriod] = useState('today');
   const [custom, setCustom] = useState({ from: today(), to: today() });
   const [search, setSearch] = useState('');
@@ -61,6 +65,13 @@ export default function StatsTable({ name, columns, rows, groupBy, kind, rowKey,
     queryFn: () => api('/reports/query', { method: 'POST', body: { ...range, group_by: [groupBy] } }),
   });
 
+  const groups = useQuery({ queryKey: ['groups'], queryFn: () => api('/groups') });
+  const groupOf = new Map((groups.data?.items ?? []).filter((g) => g.entity === kind).map((g) => [g.entity_id, g.name]));
+  const groupNames = [...new Set(groupOf.values())].sort();
+  const setGroupName = useMutation({
+    mutationFn: ({ id, value }) => api(`/groups/${kind}/${id}`, { method: 'PUT', body: { name: value } }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['groups'] }),
+  });
   const available = STAT_COLUMNS.filter(([, , , , only]) => !only || only === kind);
   // The server leaves out what this person may not see (revenue, profit, ROI, EPC for buyers without the switch).
   const allowed = (k) => !stats.data || k in stats.data.totals || k === 'cpc' || k === 'lp_ctr';
@@ -69,11 +80,12 @@ export default function StatsTable({ name, columns, rows, groupBy, kind, rowKey,
   const actions = columns.find((c) => c.key === 'actions');
 
   const merged = useMemo(
-    () => (rows && stats.data ? mergeStats(rows, stats.data.items, stats.data.totals) : null),
-    [rows, stats.data],
+    () => (rows && stats.data ? mergeStats(rows, stats.data.items, stats.data.totals).map((r) => ({ ...r, group: groupOf.get(r.id) ?? '' })) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [rows, stats.data, groups.data],
   );
   const q = search.trim().toLowerCase();
-  const filtered = merged ? merged.filter((r) => !q || String(r.name ?? '').toLowerCase().includes(q) || String(r.id) === q) : [];
+  const filtered = merged ? merged.filter((r) => (!group || r.group === group) && (!q || String(r.name ?? '').toLowerCase().includes(q) || String(r.id) === q)) : [];
   const sorted = sort.key ? sortRows(filtered, sort.key, sort.dir) : filtered;
   const pages = Math.max(1, Math.ceil(sorted.length / size));
   const at = Math.min(page, pages);
@@ -109,6 +121,12 @@ export default function StatsTable({ name, columns, rows, groupBy, kind, rowKey,
           </>
         )}
         <input aria-label="Search" placeholder="Search name or ID" className={`${inputClass} !w-52`} value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
+        {groupNames.length > 0 && (
+          <select aria-label="Group" className={`${inputClass} !w-40`} value={group} onChange={(e) => { setGroup(e.target.value); setPage(1); }}>
+            <option value="">All groups</option>
+            {groupNames.map((g) => <option key={g} value={g}>{g}</option>)}
+          </select>
+        )}
         <div className="relative">
           <Button variant="secondary" onClick={() => setPicking(!picking)}>Columns</Button>
           {picking && (
@@ -134,6 +152,7 @@ export default function StatsTable({ name, columns, rows, groupBy, kind, rowKey,
             <thead className="bg-slate-100 text-xs uppercase tracking-wide text-slate-600">
               <tr>
                 {own.map((c) => head(c.key, c.label))}
+                {head('group', 'Group')}
                 {shown.map(([k, l]) => head(k, l))}
                 {actions && <th />}
               </tr>
@@ -142,12 +161,17 @@ export default function StatsTable({ name, columns, rows, groupBy, kind, rowKey,
               {visible.map((r, i) => (
                 <tr key={rowKey(r, i)} className="align-top">
                   {own.map((c) => <td key={c.key} className="px-3 py-2">{c.render ? c.render(r) : r[c.key]}</td>)}
+                  <td className="px-3 py-2 text-xs">
+                    {admin ? (
+                      <button type="button" className="text-left underline decoration-dotted" title="Set the group" onClick={() => { const v = window.prompt('Group (empty removes it)', r.group); if (v !== null) setGroupName.mutate({ id: r.id, value: v.trim() }); }}>{r.group || '+'}</button>
+                    ) : (r.group || '')}
+                  </td>
                   {shown.map(([k, , f]) => <td key={k} className="whitespace-nowrap px-3 py-2 tabular-nums">{f(r[k])}</td>)}
                   {actions && <td className="px-3 py-2">{actions.render(r)}</td>}
                 </tr>
               ))}
               <tr className="bg-slate-100 font-medium">
-                <td className="px-3 py-2" colSpan={own.length}>Total ({filtered.length})</td>
+                <td className="px-3 py-2" colSpan={own.length + 1}>Total ({filtered.length})</td>
                 {shown.map(([k, , f]) => <td key={k} className="whitespace-nowrap px-3 py-2 tabular-nums">{f(totals[k] ?? null)}</td>)}
                 {actions && <td />}
               </tr>

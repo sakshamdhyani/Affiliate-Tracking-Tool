@@ -10,10 +10,11 @@ async function withTargets(db, flows) {
             CASE WHEN l.id IS NULL THEN NULL ELSE jsonb_build_object('id', l.id, 'name', l.name, 'type', l.type, 'url', l.url, 'folder', l.folder) END AS landing,
             CASE WHEN o.id IS NULL THEN NULL ELSE jsonb_build_object('id', o.id, 'name', o.name, 'type', o.type, 'url', o.url, 'folder', o.folder,
                     'cap_daily', o.cap_daily, 'cap_timezone', o.cap_timezone, 'alt_offer_id', o.alt_offer_id,
-                    'monitor_down', o.monitor_down) END AS offer
+                    'monitor_down', o.monitor_down, 'redirect_type', o.redirect_type, 'network_parameters', n.offer_parameters) END AS offer
        FROM flow_targets t
        LEFT JOIN landings l ON l.id = t.landing_id
        LEFT JOIN offers o ON o.id = t.offer_id
+       LEFT JOIN networks n ON n.id = o.network_id
       WHERE t.flow_id = ANY($1::int[]) ORDER BY t.id`,
     [flows.map((f) => f.id)],
   );

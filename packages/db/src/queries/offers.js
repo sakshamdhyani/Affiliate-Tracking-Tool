@@ -1,7 +1,7 @@
 import { canEdit, requireScope } from '../scope.js';
 
 const COLS = `id, name, type, url, folder, created_by, monitor_down, default_revenue::float AS default_revenue, default_revenue_currency,
-  cap_daily, cap_timezone, alt_offer_id, created_at, updated_at`;
+  cap_daily, cap_timezone, alt_offer_id, network_id, countries, redirect_type, created_at, updated_at`;
 
 // Conversions counted against today's cap (the day in the offer's time zone): new ones that counted when created.
 const CAP_TODAY = `
@@ -32,7 +32,7 @@ export async function list(db, scope) {
   requireScope(scope);
   const { rows } = await db.query(
     `SELECT o.id, o.name, o.type, o.url, o.folder, o.created_at, o.updated_at, o.created_by, o.monitor_down,
-            o.default_revenue::float AS default_revenue, o.default_revenue_currency, o.cap_daily, o.cap_timezone, o.alt_offer_id,
+            o.default_revenue::float AS default_revenue, o.default_revenue_currency, o.cap_daily, o.cap_timezone, o.alt_offer_id, o.network_id, o.countries, o.redirect_type,
             CASE WHEN o.cap_daily IS NULL THEN NULL ELSE (${CAP_TODAY}) END AS cap_today,
             (SELECT count(DISTINCT f.campaign_id)::int FROM flow_targets t JOIN flows f ON f.id = t.flow_id WHERE t.offer_id = o.id) AS campaign_count
        FROM offers o ORDER BY o.id DESC`,
@@ -42,7 +42,12 @@ export async function list(db, scope) {
 
 /** What routing needs of every offer (alternative offers of a cap need not be in any flow). */
 export async function listForRouting(db) {
-  const { rows } = await db.query('SELECT id, name, type, url, folder, cap_daily, cap_timezone, alt_offer_id, monitor_down FROM offers');
+  // The click server adds the network's parameters to a redirect offer's URL when it sends the visitor.
+  const { rows } = await db.query(
+    `SELECT o.id, o.name, o.type, o.url, o.folder, o.cap_daily, o.cap_timezone, o.alt_offer_id, o.monitor_down, o.redirect_type,
+            n.offer_parameters AS network_parameters
+       FROM offers o LEFT JOIN networks n ON n.id = o.network_id`,
+  );
   return rows;
 }
 
@@ -58,13 +63,16 @@ const settingsValues = (d) => [
   d.cap_daily ?? null,
   d.cap_timezone ?? 'Asia/Kolkata',
   d.alt_offer_id ?? null,
+  d.network_id ?? null,
+  d.countries ?? [],
+  d.redirect_type ?? '302',
 ];
 
 export async function create(db, scope, d) {
   requireScope(scope);
   const { rows } = await db.query(
-    `INSERT INTO offers (name, type, url, default_revenue, default_revenue_currency, cap_daily, cap_timezone, alt_offer_id, created_by)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING ${COLS}`,
+    `INSERT INTO offers (name, type, url, default_revenue, default_revenue_currency, cap_daily, cap_timezone, alt_offer_id, network_id, countries, redirect_type, created_by)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING ${COLS}`,
     [d.name, d.type, d.type === 'redirect' ? d.url : null, ...settingsValues(d), scope.userId],
   );
   return forScope(scope, rows[0]);
@@ -76,7 +84,7 @@ export async function update(db, id, d) {
     `UPDATE offers
         SET name = $2, type = $3, url = $4,
             folder = CASE WHEN $3 = 'local' THEN folder ELSE NULL END,
-            default_revenue = $5, default_revenue_currency = $6, cap_daily = $7, cap_timezone = $8, alt_offer_id = $9,
+            default_revenue = $5, default_revenue_currency = $6, cap_daily = $7, cap_timezone = $8, alt_offer_id = $9, network_id = $10, countries = $11, redirect_type = $12,
             updated_at = now()
       WHERE id = $1
       RETURNING ${COLS}`,

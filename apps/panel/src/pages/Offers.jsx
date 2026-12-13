@@ -9,7 +9,7 @@ import { useUser } from '../components/user.js';
 
 const EMPTY = {
   name: '', type: 'redirect', url: '', default_revenue: '', default_revenue_currency: 'INR',
-  cap_daily: '', cap_timezone: 'Asia/Kolkata', alt_offer_id: '',
+  cap_daily: '', cap_timezone: 'Asia/Kolkata', alt_offer_id: '', network_id: '', redirect_type: '302',
 };
 const numberOrNull = (v) => (v === '' || v === null ? null : Number(v));
 
@@ -22,6 +22,8 @@ function OfferForm({ initial, offers, onDone }) {
     Object.fromEntries(Object.entries(EMPTY).map(([k, v]) => [k, initial?.[k] ?? v])),
   );
   const [file, setFile] = useState(null);
+  const networks = useQuery({ queryKey: ['networks'], queryFn: () => api('/networks') });
+  const [countries, setCountries] = useState((initial?.countries ?? []).join(', '));
   const [notes, setNotes] = useState([]);
 
   const save = useMutation({
@@ -35,6 +37,9 @@ function OfferForm({ initial, offers, onDone }) {
         cap_daily: numberOrNull(form.cap_daily),
         cap_timezone: form.cap_timezone || 'Asia/Kolkata',
         alt_offer_id: numberOrNull(form.alt_offer_id),
+        network_id: numberOrNull(form.network_id),
+        redirect_type: form.redirect_type,
+        countries: countries.split(/[\s,;]+/).filter(Boolean),
       };
       const offer = editing
         ? await api(`/offers/${initial.id}`, { method: 'PUT', body })
@@ -104,6 +109,25 @@ function OfferForm({ initial, offers, onDone }) {
           )}
           </Tab>
           <Tab name="Settings">
+          <Field label="Affiliate network" hint="Its offer parameters are added to this offer's URL when a visitor is sent.">
+            <select className={inputClass} value={form.network_id} onChange={(e) => setForm({ ...form, network_id: e.target.value })}>
+              <option value="">None</option>
+              {networks.data?.items.map((n) => <option key={n.id} value={n.id}>{n.name}</option>)}
+            </select>
+          </Field>
+          <Field label="Countries (optional)" hint="2-letter codes, e.g. IN, US. For your information and the list; use flow filters to route by country.">
+            <input className={inputClass} placeholder="IN, US" value={countries} onChange={(e) => setCountries(e.target.value)} />
+          </Field>
+          {form.type === 'redirect' && (
+            <Field label="Redirect type">
+              <select className={inputClass} value={form.redirect_type} onChange={(e) => setForm({ ...form, redirect_type: e.target.value })}>
+                <option value="302">302 (default)</option>
+                <option value="301">301 (permanent)</option>
+                <option value="meta">Meta refresh (hides the referrer)</option>
+                <option value="js">JavaScript</option>
+              </select>
+            </Field>
+          )}
           {revenue && (
           <Field label="Default revenue (optional)" hint="Used when the CRM's postback has no payout.">
             <div className="flex gap-2">
@@ -147,6 +171,8 @@ export default function Offers() {
   const qc = useQueryClient();
   const offers = useQuery({ queryKey: ['offers'], queryFn: () => api('/offers') });
   const [editing, setEditing] = useState(null); // null | 'new' | offer
+  const nets = useQuery({ queryKey: ['networks'], queryFn: () => api('/networks') });
+  const networkName = new Map((nets.data?.items ?? []).map((n) => [n.id, n.name]));
   const remove = useMutation({
     mutationFn: (id) => api(`/offers/${id}`, { method: 'DELETE' }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['offers'] }),
@@ -167,6 +193,8 @@ export default function Offers() {
       render: (o) =>
         o.type === 'redirect' ? <span className="break-all">{o.url ?? '—'}</span> : o.folder ? 'ZIP uploaded' : <span className="text-amber-700">No ZIP yet</span>,
     },
+    { key: 'network', label: 'Network', render: (o) => networkName.get(o.network_id) ?? '—' },
+    { key: 'countries', label: 'Countries', render: (o) => o.countries?.join(', ') || '—' },
     { key: 'campaign_count', label: 'Campaigns' },
     { key: 'cap', label: 'Today / cap', render: (o) => (o.cap_daily ? `${o.cap_today} / ${o.cap_daily}` : '—') },
     { key: 'updated_at', label: 'Updated', render: (o) => formatTime(o.updated_at) },

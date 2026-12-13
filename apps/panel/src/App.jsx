@@ -4,6 +4,8 @@ import { api } from './api.js';
 import Layout from './components/Layout.jsx';
 import Login from './pages/Login.jsx';
 import Offers from './pages/Offers.jsx';
+import Networks from './pages/Networks.jsx';
+import Trends from './pages/Trends.jsx';
 import Campaigns from './pages/Campaigns.jsx';
 import Clicks from './pages/Clicks.jsx';
 import Conversions from './pages/Conversions.jsx';
@@ -69,6 +71,8 @@ export default function App() {
         <Route path="/capi" element={<CapiLog />} />
         <Route path="/landings" element={<Landings />} />
         <Route path="/offers" element={<Offers />} />
+        <Route path="/networks" element={<Networks />} />
+        <Route path="/trends" element={<Trends />} />
         <Route path="/campaigns" element={<Campaigns />} />
         <Route path="/clicks" element={<Clicks />} />
         <Route path="/conversions" element={<Conversions />} />

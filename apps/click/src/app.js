@@ -10,7 +10,7 @@ import express from 'express';
 import {
   buildPlaceholderContext, clickFields, commitRoute, createMemoryKv, createSubid,
   decideRoute, enrichRequest, fillPlaceholders, mapParams, mergeMappings, noGeo, pickWeighted,
-  renderLocalPage, resolveCap, visitorHashOf,
+  redirectResponse, renderLocalPage, resolveCap, visitorHashOf, withParams,
 } from '@tracker/core';
 import { clicks } from '@tracker/db';
 import { createClickPipeline } from '@tracker/queue';
@@ -119,7 +119,11 @@ export function createClickApp({
   });
 
   function respondOffer(res, offer, html, ctx) {
-    if (offer.type === 'redirect') return res.redirect(302, fillPlaceholders(offer.url, ctx));
+    if (offer.type === 'redirect') {
+      const r = redirectResponse(offer.redirect_type, fillPlaceholders(withParams(offer.url, offer.network_parameters), ctx));
+      if (r.location) return res.redirect(r.status, r.location);
+      return res.status(r.status).type('html').send(r.body);
+    }
     return res.status(200).type('html').send(renderLocalPage(html, ctx, `/p/${offer.id}/`));
   }
 

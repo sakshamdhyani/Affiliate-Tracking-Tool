@@ -4,7 +4,7 @@ import path from 'node:path';
 import express from 'express';
 import multer from 'multer';
 import { z } from 'zod';
-import { SYSTEM, offers, domains } from '@tracker/db';
+import { SYSTEM, offers, domains, networks } from '@tracker/db';
 import { buildPlaceholderContext, fillPlaceholders, renderLocalPage, setCapCounter } from '@tracker/core';
 import { HttpError, notFound, parse, parseId } from '../lib/http.js';
 import { extractOfferZip, removeOfferFolder, ZipError } from '../lib/zip.js';
@@ -33,6 +33,9 @@ const offerSchema = z
     cap_daily: z.number().int().positive().max(1e9).nullable().optional(),
     cap_timezone: z.string().max(64).refine(isTimeZone, 'Unknown time zone').optional(),
     alt_offer_id: z.number().int().positive().nullable().optional(),
+    network_id: z.number().int().positive().nullable().optional(),
+    countries: z.array(z.string().trim().toUpperCase().regex(/^[A-Z]{2}$/, 'Use 2-letter country codes')).max(300).optional(),
+    redirect_type: z.enum(['302', '301', 'meta', 'js']).optional(),
   })
   .superRefine((v, ctx) => {
     if (v.type === 'redirect') {
@@ -50,6 +53,10 @@ export function offersRouter({ pool, cfg, kv }) {
     if (!data.alt_offer_id) return;
     if (data.alt_offer_id === id) throw new HttpError(400, 'alt_offer_id: an offer cannot be its own alternative');
     if (!(await offers.get(pool, SYSTEM, data.alt_offer_id))) throw new HttpError(400, 'alt_offer_id: unknown offer');
+  }
+
+  async function checkNetwork(data) {
+    if (data.network_id && !(await networks.get(pool, data.network_id))) throw new HttpError(400, 'network_id: unknown network');
   }
 
   // A cap set during the day must count the conversions already received.
@@ -82,6 +89,7 @@ export function offersRouter({ pool, cfg, kv }) {
   router.post('/', async (req, res) => {
     const data = parse(offerSchema, req.body ?? {});
     await checkAlternative(data, null);
+    await checkNetwork(data);
     res.status(201).json(await offers.create(pool, req.scope, revenueFields(req, data, null)));
   });
 
@@ -96,6 +104,7 @@ export function offersRouter({ pool, cfg, kv }) {
     const before = await editable(req);
     const id = before.id;
     await checkAlternative(data, id);
+    await checkNetwork(data);
     const offer = await offers.update(pool, id, revenueFields(req, data, before));
     await syncCap(id);
     if (before.type === 'local' && data.type === 'redirect') await removeOfferFolder(cfg.PAGES_DIR, id);

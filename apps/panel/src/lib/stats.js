@@ -118,3 +118,14 @@ export function toCsv(columns, rows) {
   for (const r of rows) lines.push(columns.map((c) => csvCell(r[c.key])).join(','));
   return `${lines.join('\n')}\n`;
 }
+
+/** Rows summed per key (for example offers per network). Rows with no key go under `null`. Totals use the same ratios as totalsOf. */
+export function rollUp(rows, keyOf) {
+  const groups = new Map();
+  for (const r of rows) {
+    const k = keyOf(r) ?? null;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(r);
+  }
+  return new Map([...groups].map(([k, list]) => [k, totalsOf(list)]));
+}

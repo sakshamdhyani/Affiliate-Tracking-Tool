@@ -22,3 +22,4 @@ export { publicFetch, outboundFetch, isPrivateAddress } from './publicFetch.js';
 export { MAX_CAP_HOPS, capKey, countCapConversion, setCapCounter, isCapped, resolveCap } from './caps.js';
 export { FILTER_TYPES, evaluateFilter, matchFlow, compareVersions, localParts, periodEnd, limitKey } from './filters.js';
 export { MAX_HOPS, chooseFlow, pickWeighted, pickTargets, decideRoute, commitRoute, visitorHashOf } from './routing.js';
+export { withParams, redirectResponse } from './redirect.js';
