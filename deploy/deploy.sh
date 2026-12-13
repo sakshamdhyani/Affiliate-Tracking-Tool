@@ -28,7 +28,8 @@ git fetch --tags --force origin
 git checkout --detach "refs/tags/${TAG}"
 
 echo "==> 3/6 Install dependencies and build the panel"
-npm ci
+# .env sets NODE_ENV=production, which would make npm skip the dev dependencies (Vite) the panel build needs.
+npm ci --include=dev
 npm run build
 
 echo "==> 4/6 Migrations"
