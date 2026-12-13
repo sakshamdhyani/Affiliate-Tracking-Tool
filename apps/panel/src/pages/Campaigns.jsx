@@ -1,4 +1,4 @@
-import { TabbedModal, Tab, tabNamesForCampaign } from '../components/Modal.jsx';
+import { TabbedModal, Tab, FormFooter, tabNamesForCampaign } from '../components/Modal.jsx';
 import { useState } from 'react';
 import StatsTable from '../components/StatsTable.jsx';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -236,14 +236,14 @@ function CampaignForm({ initial, domains, offers, sources, onDone }) {
           </Field>
         </div>
         </Tab>
-        <div className="flex items-end gap-2">
+        <FormFooter on={['Main', 'Settings']}>
           <Button type="submit" disabled={save.isPending}>
             {save.isPending ? 'Saving…' : 'Save'}
           </Button>
           <Button variant="secondary" onClick={onDone}>
             Cancel
           </Button>
-        </div>
+        </FormFooter>
       </form>
       {editing && <Tab name="Flows" grid={false}><FlowEditor campaign={initial} /></Tab>}
       {editing && <Tab name="Postbacks" grid={false}><CampaignPostbacks campaignId={initial.id} /></Tab>}

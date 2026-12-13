@@ -59,3 +59,9 @@ export const tabNamesForCampaign = (saved) => (saved ? ['Main', 'Settings', 'Flo
 
 /** The link to put on a landing page's button, as a snippet. */
 export const offerLinkSnippet = (label = 'Get the offer') => `<a href="{offer}">${label}</a>`;
+
+/** Buttons that belong to the form: shown only on the listed tabs (not on tabs that save by themselves, like Flows). */
+export function FormFooter({ on, children }) {
+  const { active } = useContext(TabsContext);
+  return on.includes(active) ? <div className="flex items-end gap-2">{children}</div> : null;
+}

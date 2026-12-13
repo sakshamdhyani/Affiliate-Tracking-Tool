@@ -22,7 +22,8 @@ Owner's request 2026-12-13 (phase D). Plan: last section of [`release-plan.md`](
 - **Offer fields:** network, countries (information only; flows still route by country), redirect type 302 / 301 / meta refresh / JavaScript.
 - **Groups** for campaigns, offers, landing pages, sources: a Group column and filter in each list; only an admin sets one (click the group cell; a prompt box asks for the name, empty removes it). Stored in `entity_groups`, no change to the existing APIs.
 - **Trends** (Reports ▸ Trends): top 5 values of campaign / offer / landing page / source / country / network over days or hours, any of clicks, UC, conversions, cost, revenue, profit.
-- **Not verified:** nobody looked at the new screens; the redirect pages meta/js were tested on the click server but not in a real browser; the network parameters were not tried against a real network.
+- **Looked at in Chrome (2026-12-13):** dashboard, Campaigns/Offers lists, Affiliate networks (empty), Trends (real smoke data), the Offer, Landing and Campaign pop-ups. Found and fixed: Save/Cancel showed on the Flows, Postbacks and Facebook events tabs. Not yet tried: saving from a pop-up, creating a network, setting a group, the redirect types in a browser.
+- **Not verified:** the redirect pages meta/js were tested on the click server but not in a real browser; the network parameters were not tried against a real network.
 - **Not in:** buyers setting groups, routing by an offer's countries, a postback URL per network, saving Trends reports.
 
 ## Earlier: v1.6 "Keitaro-style panel, part 2"
