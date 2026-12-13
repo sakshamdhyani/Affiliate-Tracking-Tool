@@ -73,6 +73,8 @@ npm run dev:worker     # click writer, outgoing postbacks, scheduled jobs
 npm run dev:panel      # panel on http://localhost:5173 (proxies /api to :3002)
 ```
 
+Campaigns can be cloned, archived (the link stops, data stays; restore brings it back paused) and deleted while they have no clicks.
+
 Then in the panel: **Offers → New offer**, **Campaigns → New campaign**, open the tracking link, and send a postback
 with the key from **Settings**.
 

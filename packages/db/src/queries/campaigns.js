@@ -15,10 +15,11 @@ const SELECT = `
     LEFT JOIN offers o ON o.id = c.offer_id
     LEFT JOIN sources s ON s.id = c.source_id`;
 
-export async function list(db, scope) {
+export async function list(db, scope, { archived = false } = {}) {
   const params = [];
   const own = campaignWhere(scope, 'c', params);
-  const { rows } = await db.query(`${SELECT} ${own ? `WHERE ${own}` : ''} ORDER BY c.id DESC`, params);
+  const where = [own, archived ? null : "c.status <> 'archived'"].filter(Boolean).join(' AND ');
+  const { rows } = await db.query(`${SELECT} ${where ? `WHERE ${where}` : ''} ORDER BY c.id DESC`, params);
   return rows;
 }
 
@@ -83,6 +84,82 @@ export async function update(db, scope, id, c) {
     [id, c.name, c.domainId, c.alias, c.sourceId, JSON.stringify(c.mapping), c.status, ...settingsCols(c), ownerId, ...costCols(c, current)],
   );
   return rowCount ? get(db, scope, id) : null;
+}
+
+/** Archive sets 'archived'; restore goes back to 'paused', so a campaign never starts taking traffic by itself. */
+export async function setStatus(db, scope, id, status) {
+  if (!(await get(db, scope, id))) return null;
+  await db.query('UPDATE campaigns SET status = $2, updated_at = now() WHERE id = $1', [id, status]);
+  return get(db, scope, id);
+}
+
+/** Why a campaign cannot be deleted, or null when it is empty. */
+export async function trafficReason(db, id) {
+  const { rows } = await db.query(
+    `SELECT EXISTS (SELECT 1 FROM clicks WHERE campaign_id = $1) AS clicks,
+            EXISTS (SELECT 1 FROM conversions WHERE campaign_id = $1) AS conversions,
+            EXISTS (SELECT 1 FROM stats_hourly WHERE campaign_id = $1) AS stats`,
+    [id],
+  );
+  const r = rows[0];
+  return r.clicks || r.conversions || r.stats ? 'it has clicks or conversions (archive it instead)' : null;
+}
+
+/** Deletes an empty campaign; flows, targets and extra postbacks go with it (cascade). */
+export async function remove(db, scope, id) {
+  if (!(await get(db, scope, id))) return false;
+  await db.query('DELETE FROM campaigns WHERE id = $1', [id]);
+  return true;
+}
+
+/**
+ * A paused copy: same settings, mapping, flows (with targets and filters) and extra postbacks.
+ * Not copied: the Facebook CAPI pixel and token. The alias becomes <alias>-copy, -copy2, ...
+ */
+export async function clone(db, scope, id) {
+  const src = await get(db, scope, id);
+  if (!src) return null;
+  const newId = await withTransaction(db, async (tx) => {
+    const base = src.alias.slice(0, 55);
+    const taken = new Set(
+      (await tx.query('SELECT alias FROM campaigns WHERE domain_id = $1 AND alias LIKE $2', [src.domain_id, `${base}-copy%`])).rows.map((r) => r.alias),
+    );
+    let alias = `${base}-copy`;
+    for (let n = 2; taken.has(alias); n++) alias = `${base}-copy${n}`;
+    const ownerId = scope.role === 'buyer' ? scope.userId : src.owner_user_id;
+    const { rows } = await tx.query(
+      `INSERT INTO campaigns (name, domain_id, alias, offer_id, source_id, mapping, status, rotation, sticky,
+                              uniqueness_method, uniqueness_hours, timezone, owner_user_id,
+                              cost_mode, manual_cpc, manual_cpc_currency, fb_account_id)
+       SELECT left(name, 190) || ' (copy)', domain_id, $2, offer_id, source_id, mapping, 'paused', rotation, sticky,
+              uniqueness_method, uniqueness_hours, timezone, $3,
+              cost_mode, manual_cpc, manual_cpc_currency, fb_account_id
+         FROM campaigns WHERE id = $1 RETURNING id`,
+      [id, alias, ownerId],
+    );
+    const copyId = rows[0].id;
+    const flows = await tx.query('SELECT * FROM flows WHERE campaign_id = $1 ORDER BY id', [id]);
+    for (const f of flows.rows) {
+      const nf = await tx.query(
+        `INSERT INTO flows (campaign_id, name, type, position, weight, match_all, filters, schema, redirect_url, action, active)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
+        [copyId, f.name, f.type, f.position, f.weight, f.match_all, JSON.stringify(f.filters), f.schema, f.redirect_url,
+          f.action === null ? null : JSON.stringify(f.action), f.active],
+      );
+      await tx.query(
+        `INSERT INTO flow_targets (flow_id, landing_id, offer_id, weight)
+         SELECT $1, landing_id, offer_id, weight FROM flow_targets WHERE flow_id = $2 ORDER BY id`,
+        [nf.rows[0].id, f.id],
+      );
+    }
+    await tx.query(
+      `INSERT INTO campaign_postbacks (campaign_id, url, method, statuses, active)
+       SELECT $1, url, method, statuses, active FROM campaign_postbacks WHERE campaign_id = $2 ORDER BY id`,
+      [copyId, id],
+    );
+    return copyId;
+  });
+  return get(db, scope, newId);
 }
 
 const ROUTING_SELECT = `

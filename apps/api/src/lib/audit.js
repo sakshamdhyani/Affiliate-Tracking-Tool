@@ -9,6 +9,10 @@ const rx = (path) => new RegExp(`^${path.replaceAll(':n', N)}/?$`);
 const RULES = [
   ['POST', '/campaigns', 'campaign', 'create', 'new'],
   ['PUT', '/campaigns/:n', 'campaign', 'update', 1],
+  ['POST', '/campaigns/:n/archive', 'campaign', 'archive', 1],
+  ['POST', '/campaigns/:n/restore', 'campaign', 'restore', 1],
+  ['POST', '/campaigns/:n/clone', 'campaign', 'clone', 'new'],
+  ['DELETE', '/campaigns/:n', 'campaign', 'delete', 1],
   ['POST', '/campaigns/:n/postbacks', 'campaign_postback', 'create', 'new'],
   ['PUT', '/campaigns/:n/postbacks/:n', 'campaign_postback', 'update', 2],
   ['DELETE', '/campaigns/:n/postbacks/:n', 'campaign_postback', 'delete', 2],

@@ -248,7 +248,16 @@ function CampaignForm({ initial, domains, offers, sources, onDone }) {
 }
 
 export default function Campaigns() {
-  const campaigns = useQuery({ queryKey: ['campaigns'], queryFn: () => api('/campaigns') });
+  const qc = useQueryClient();
+  const [showArchived, setShowArchived] = useState(false);
+  const campaigns = useQuery({
+    queryKey: ['campaigns', showArchived],
+    queryFn: () => api(`/campaigns${showArchived ? '?archived=1' : ''}`),
+  });
+  const act = useMutation({
+    mutationFn: ({ id, action }) => api(`/campaigns/${id}${action === 'delete' ? '' : `/${action}`}`, { method: action === 'delete' ? 'DELETE' : 'POST' }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['campaigns'] }),
+  });
   const offers = useQuery({ queryKey: ['offers'], queryFn: () => api('/offers') });
   const domains = useQuery({ queryKey: ['domains'], queryFn: () => api('/domains') });
   const sources = useQuery({ queryKey: ['sources'], queryFn: () => api('/sources') });
@@ -276,9 +285,28 @@ export default function Campaigns() {
       key: 'actions',
       label: '',
       render: (c) => (
-        <Button variant="secondary" onClick={() => setEditing(c)}>
-          Edit
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {c.status === 'archived' ? (
+            <Button variant="secondary" onClick={() => act.mutate({ id: c.id, action: 'restore' })}>
+              Restore
+            </Button>
+          ) : (
+            <>
+              <Button variant="secondary" onClick={() => setEditing(c)}>
+                Edit
+              </Button>
+              <Button variant="secondary" onClick={() => act.mutate({ id: c.id, action: 'clone' })}>
+                Clone
+              </Button>
+              <Button variant="secondary" onClick={() => window.confirm(`Archive "${c.name}"? Its link stops working; data is kept.`) && act.mutate({ id: c.id, action: 'archive' })}>
+                Archive
+              </Button>
+            </>
+          )}
+          <Button variant="danger" onClick={() => window.confirm(`Delete "${c.name}"? Only possible while it has no clicks.`) && act.mutate({ id: c.id, action: 'delete' })}>
+            Delete
+          </Button>
+        </div>
       ),
     },
   ];
@@ -290,7 +318,10 @@ export default function Campaigns() {
           New campaign
         </Button>
       </PageHeader>
-      <ErrorBox error={campaigns.error ?? offers.error ?? domains.error ?? sources.error} />
+      <ErrorBox error={act.error ?? campaigns.error ?? offers.error ?? domains.error ?? sources.error} />
+      <label className="mb-2 flex items-center gap-2 text-sm text-slate-600">
+        <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} /> Show archived
+      </label>
       {editing && ready && (
         <CampaignForm
           key={editing === 'new' ? 'new' : editing.id}

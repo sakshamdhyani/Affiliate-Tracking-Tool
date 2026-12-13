@@ -140,6 +140,7 @@ export function StatusBadge({ status }) {
     failed: 'bg-red-100 text-red-800',
     active: 'bg-green-100 text-green-800',
     paused: 'bg-slate-200 text-slate-700',
+    archived: 'bg-slate-200 text-slate-500',
     error: 'bg-red-100 text-red-800',
     created: 'bg-green-100 text-green-800',
     updated: 'bg-blue-100 text-blue-800',

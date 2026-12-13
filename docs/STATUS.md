@@ -1,6 +1,6 @@
 # Project status
 
-_Last updated: 2026-12-12 — v1.2 daily roll-up built and measured: little gain on generated data, see below; v1.1 partly done (what needs no real traffic); v1.0 not verified against Facebook; full test suite green on the Mac (227 passed, 3 skipped)._
+_Last updated: 2026-12-13 — v1.3 campaign archive/clone/delete added (spec gap), first deployment on a DigitalOcean droplet works; earlier: v1.2 daily roll-up built and measured: little gain on generated data, see below; v1.1 partly done (what needs no real traffic); v1.0 not verified against Facebook; full test suite green on the Mac (227 passed, 3 skipped)._
 
 ## Source documents
 
@@ -14,7 +14,21 @@ https://claude.ai/artifact/VrGatXc6tfzCN4j75eWSMc. If they change, update the co
 
 Working rule: **follow the release plan exactly, one release at a time. Do not add features from later releases.**
 
-## Where we are: v1.2 "Daily roll-up" (built and measured; the speed gain is small on generated data)
+## Where we are: v1.3 "Campaign housekeeping" (built; panel buttons not clicked through by hand yet)
+
+The spec lists "Clone campaign, archive/restore", which v0.1–v1.2 never built; delete was missing too. The owner asked for all three
+on 2026-12-13; the plan is the last section of [`release-plan.md`](release-plan.md). `npm test` 244 passed, 3 skipped
+(T-1301 … T-1307 in `tests/api/housekeeping.test.js`); migration 0009 up → down → up works on `tracker_test`.
+
+- **Archive / restore:** status `archived` (hidden unless "Show archived"), link answers 404, data kept; restore returns it as `paused`.
+- **Clone:** settings, mapping, flows with targets and filters, extra postbacks; not the Facebook CAPI token; status `paused`; alias `<alias>-copy`, `-copy2` …
+- **Delete:** only a campaign with no clicks, no conversions and no summary rows (else 409: archive it). Flows and postbacks go with it.
+- All four are in the audit log; a media buyer only reaches their own campaigns.
+- **Not verified:** the new buttons in the panel (the build passes, nobody has clicked them).
+
+**First deployment (2026-12-13, owner):** a 2 vCPU / 4 GB DigitalOcean droplet (Ubuntu 24.04), `deploy/setup-server.sh` plus the printed steps, release `v1.2.0`; all 12 `npm run smoke` checks passed there; panel and tracking domain are live. Found on the way: `setup-server.sh` failed on bash 5.2 (apostrophe inside `${…:?…}`), fixed in `8180fbe`. Not done yet on that server: backups (`BACKUP_S3_*`), a reboot test, Telegram, a real click and postback by hand. Do not use an existing busy server: the first one tried had Ubuntu 20.04, Postgres 12, Redis 5, nginx on 80/443 and no free memory.
+
+## Earlier: v1.2 "Daily roll-up" (built and measured; the speed gain is small on generated data)
 
 Chosen by the owner on 2026-12-12 from the backlog; its plan is the last section of [`release-plan.md`](release-plan.md).
 `npm test` 237 passed, 3 skipped, also after the rebuild fix (T-1201 … T-1207 in `tests/api/rollup.test.js`); migration 0008 up → down → up works.

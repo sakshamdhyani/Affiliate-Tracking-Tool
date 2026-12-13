@@ -114,7 +114,8 @@ export function campaignsRouter({ pool, cfg }) {
   const router = express.Router();
 
   router.get('/', async (req, res) => {
-    res.json({ items: (await campaigns.list(pool, req.scope)).map((c) => withLink(cfg, c)) });
+    const archived = req.query.archived === '1';
+    res.json({ items: (await campaigns.list(pool, req.scope, { archived })).map((c) => withLink(cfg, c)) });
   });
 
   router.post('/', async (req, res) => {
@@ -145,6 +146,30 @@ export function campaignsRouter({ pool, cfg }) {
     });
     if (!updated) throw notFound('Campaign not found');
     res.json(withLink(cfg, updated));
+  });
+
+  // ── Archive, restore, clone, delete ─────────────────────────────────────
+  const setStatus = (status) => async (req, res) => {
+    const c = await campaigns.setStatus(pool, req.scope, parseId(req.params.id), status);
+    if (!c) throw notFound('Campaign not found');
+    res.json(withLink(cfg, c));
+  };
+  router.post('/:id/archive', setStatus('archived'));
+  router.post('/:id/restore', setStatus('paused'));
+
+  router.post('/:id/clone', async (req, res) => {
+    const copy = await campaigns.clone(pool, req.scope, parseId(req.params.id));
+    if (!copy) throw notFound('Campaign not found');
+    res.status(201).json(withLink(cfg, copy));
+  });
+
+  router.delete('/:id', async (req, res) => {
+    const id = parseId(req.params.id);
+    if (!(await campaigns.get(pool, req.scope, id))) throw notFound('Campaign not found');
+    const reason = await campaigns.trafficReason(pool, id);
+    if (reason) throw new HttpError(409, `Cannot delete: ${reason}`);
+    await campaigns.remove(pool, req.scope, id);
+    res.json({ ok: true });
   });
 
   // ── Extra postbacks of a campaign (Telegram, CRM webhook …) ─────────────

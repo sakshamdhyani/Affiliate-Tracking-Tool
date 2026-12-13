@@ -1122,3 +1122,49 @@ dashboard (it only reads today and yesterday), changing the hourly summaries.
 | T-1206 | A report grouped by hour or by a raw-click field does not use the roll-up |
 | T-1207 | The check reports a rolled-up day that differs from the hourly summaries |
 | T-1208 | Migration 0008 up → down → up |
+
+## v1.3 — Campaign housekeeping (gap in the spec, found 2026-12-13, owner approved)
+
+### Goal
+
+The spec (Campaigns module) lists "Clone campaign, archive/restore", but v0.1–v1.2 only shipped create and edit with
+`active` / `paused`. Test and mistaken campaigns could not be removed. This release adds archive, restore, clone and delete.
+
+### Scope
+
+**In:** status `archived` (hidden from the list by default, link answers 404, all data kept, restore → `paused`);
+clone (settings, mapping, flows with their targets and filters, extra postbacks; not the Facebook CAPI token; new alias,
+status `paused`); delete, only for a campaign that has **no clicks, no conversions and no summary rows**; panel buttons and
+a "show archived" switch; audit records for all three.
+
+**Not in:** deleting a campaign that has traffic (archive it), bulk actions, moving traffic between campaigns.
+
+### Technical design
+
+- Migration 0009 widens the `campaigns.status` check to `active | paused | archived`.
+- `POST /api/campaigns/:id/archive`, `POST /api/campaigns/:id/restore`, `POST /api/campaigns/:id/clone`, `DELETE /api/campaigns/:id`.
+  Same scope rules as editing: admin any, media buyer own campaigns. Affiliates have no access.
+- `PUT` keeps accepting `active | paused` only; archive and restore go through their own routes.
+- Clone alias: `<alias>-copy`, then `-copy2`, `-copy3` … on the same domain. Name: `<name> (copy)`.
+- Delete answers 409 with the reason when the campaign has traffic. Flows, targets and extra postbacks go with it (cascade).
+- The list answers without archived campaigns unless `?archived=1`.
+
+### Acceptance criteria
+
+- An archived campaign's link answers 404, its clicks and reports stay, and it can be restored (to paused).
+- A clone routes the same way as the original once activated, and changes to the clone do not touch the original.
+- A campaign with a click or a conversion cannot be deleted; an empty one can.
+- A media buyer cannot archive, clone or delete another buyer's campaign.
+
+### Test cases
+
+| ID | Case |
+| --- | --- |
+| T-1301 | Archive hides the campaign from the list, its link answers 404, and restore brings it back as paused |
+| T-1302 | Clone copies settings, flows with targets and filters, and extra postbacks; status paused; alias gets `-copy`, then `-copy2` |
+| T-1303 | Editing the clone's flows leaves the original unchanged |
+| T-1304 | Delete removes an empty campaign with its flows and postbacks |
+| T-1305 | Delete is refused (409) once the campaign has a click or a conversion |
+| T-1306 | A media buyer gets 404 for another buyer's campaign on all four routes |
+| T-1307 | Archive, restore, clone and delete are written to the audit log |
+| T-1308 | Migration 0009 up → down → up |
