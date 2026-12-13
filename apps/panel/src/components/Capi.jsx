@@ -8,7 +8,9 @@ import { Button, ErrorBox, Field, Notice, inputClass } from './ui.jsx';
 
 function Form({ campaignId, settings, admin }) {
   const qc = useQueryClient();
+  const pixels = useQuery({ queryKey: ['fb', 'pixels'], queryFn: () => api('/fb/pixels'), enabled: admin });
   const [form, setForm] = useState({
+    saved_pixel_id: settings.saved_pixel_id ?? '',
     pixel_id: settings.pixel_id ?? '',
     token: '',
     test_code: settings.test_code ?? '',
@@ -19,16 +21,16 @@ function Form({ campaignId, settings, admin }) {
     qc.invalidateQueries({ queryKey: ['campaigns'] });
   };
   const save = useMutation({
-    mutationFn: () => api(`/campaigns/${campaignId}/capi`, { method: 'PUT', body: form }),
+    mutationFn: () => api(`/campaigns/${campaignId}/capi`, { method: 'PUT', body: { ...form, saved_pixel_id: form.saved_pixel_id ? Number(form.saved_pixel_id) : null } }),
     onSuccess: () => {
       setForm((f) => ({ ...f, token: '' }));
       refresh();
     },
   });
   const turnOff = useMutation({
-    mutationFn: () => api(`/campaigns/${campaignId}/capi`, { method: 'PUT', body: { pixel_id: null, token: null, event_map: form.event_map } }),
+    mutationFn: () => api(`/campaigns/${campaignId}/capi`, { method: 'PUT', body: { pixel_id: null, token: null, saved_pixel_id: null, event_map: form.event_map } }),
     onSuccess: () => {
-      setForm((f) => ({ ...f, pixel_id: '', token: '', test_code: '' }));
+      setForm((f) => ({ ...f, saved_pixel_id: '', pixel_id: '', token: '', test_code: '' }));
       refresh();
     },
   });
@@ -40,12 +42,25 @@ function Form({ campaignId, settings, admin }) {
       <ErrorBox error={save.error ?? turnOff.error ?? test.error} />
       {save.isSuccess && <Notice>Saved.</Notice>}
       <fieldset disabled={!admin} className="grid gap-3 sm:grid-cols-3">
-        <Field label="Pixel ID">
-          <input className={inputClass} value={form.pixel_id} onChange={set('pixel_id')} />
+        <Field label="Saved pixel" hint="Pick one entered under Facebook → Saved pixels, or fill the pixel and token below.">
+          <select className={inputClass} value={form.saved_pixel_id} onChange={set('saved_pixel_id')}>
+            <option value="">Own pixel and token</option>
+            {(pixels.data?.items ?? []).map((p) => <option key={p.id} value={p.id}>{p.name} ({p.pixel_id})</option>)}
+            {form.saved_pixel_id && !(pixels.data?.items ?? []).some((p) => String(p.id) === String(form.saved_pixel_id)) && (
+              <option value={form.saved_pixel_id}>{settings.saved_pixel_name ?? 'Saved pixel'}</option>
+            )}
+          </select>
         </Field>
-        <Field label="Access token" hint={settings.has_token ? 'A token is stored. Leave empty to keep it.' : 'From Events Manager → Settings.'}>
-          <input type="password" autoComplete="off" className={inputClass} value={form.token} onChange={set('token')} />
-        </Field>
+        {!form.saved_pixel_id && (
+          <>
+            <Field label="Pixel ID">
+              <input className={inputClass} value={form.pixel_id} onChange={set('pixel_id')} />
+            </Field>
+            <Field label="Access token" hint={settings.has_token ? 'A token is stored. Leave empty to keep it.' : 'From Events Manager → Settings.'}>
+              <input type="password" autoComplete="off" className={inputClass} value={form.token} onChange={set('token')} />
+            </Field>
+          </>
+        )}
         <Field label="Test event code" hint="While set, events only show under Test events. Remove it to go live.">
           <input className={inputClass} value={form.test_code} onChange={set('test_code')} />
         </Field>

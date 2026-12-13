@@ -133,6 +133,161 @@ function Spend({ accounts }) {
   );
 }
 
+const FB_STATUS = { 1: 'Active', 2: 'Disabled', 3: 'Unsettled', 7: 'In review', 9: 'In grace period', 100: 'Pending closure', 101: 'Closed', 201: 'Any active', 202: 'Any closed' };
+
+/** One token → every ad account it can read; tick the ones to connect. */
+function ConnectFromToken({ owners, onDone }) {
+  const qc = useQueryClient();
+  const [token, setToken] = useState('');
+  const [owner, setOwner] = useState('');
+  const [items, setItems] = useState(null);
+  const [picked, setPicked] = useState(new Set());
+  const [result, setResult] = useState(null);
+  const find = useMutation({
+    mutationFn: () => api('/fb/discover', { method: 'POST', body: { token: token.trim() } }),
+    onSuccess: (r) => {
+      setItems(r.items);
+      setPicked(new Set(r.items.filter((a) => !a.connected).map((a) => a.ad_account_id)));
+      setResult(null);
+    },
+  });
+  const connect = useMutation({
+    mutationFn: () => api('/fb/accounts/bulk', {
+      method: 'POST',
+      body: { token: token.trim(), ad_account_ids: [...picked], owner_user_id: owner ? Number(owner) : null },
+    }),
+    onSuccess: (r) => {
+      setResult(r);
+      setToken('');
+      setItems(null);
+      qc.invalidateQueries({ queryKey: ['fb'] });
+    },
+  });
+  const toggle = (id) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const free = (items ?? []).filter((a) => !a.connected);
+
+  return (
+    <Card className="mb-4">
+      <h2 className="mb-1 font-medium">Connect ad accounts from one token</h2>
+      <p className="mb-3 text-xs text-slate-500">
+        Paste a system user token (needs ads_read). The tracker lists every ad account it can read; tick the ones to add. The token is
+        stored encrypted, once for each account you add. The first import (7 days) runs within 20 minutes.
+      </p>
+      <ErrorBox error={find.error ?? connect.error} />
+      {result && (
+        <Notice tone={result.skipped.length ? 'warn' : 'ok'}>
+          Added {result.applied} of {result.total}.
+          {result.skipped.map((s) => ` act_${s.ad_account_id}: ${s.reason}.`)}
+        </Notice>
+      )}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="System user access token">
+          <input type="password" autoComplete="off" className={inputClass} value={token} onChange={(e) => setToken(e.target.value)} />
+        </Field>
+        <Field label="Media buyer (optional)" hint="Applied to every account you add.">
+          <select className={inputClass} value={owner} onChange={(e) => setOwner(e.target.value)}>
+            <option value="">Admin only</option>
+            {owners.map((u) => <option key={u.id} value={u.id}>{u.email}</option>)}
+          </select>
+        </Field>
+      </div>
+      <div className="mt-2 flex gap-2">
+        <Button disabled={!token.trim() || find.isPending} onClick={() => find.mutate()}>{find.isPending ? 'Looking…' : 'Find ad accounts'}</Button>
+        <Button variant="secondary" onClick={onDone}>Close</Button>
+      </div>
+      {items && (
+        <div className="mt-3">
+          <p className="mb-1 text-sm">{items.length} account(s) found, {free.length} not yet connected.</p>
+          <div className="mb-2 flex gap-2">
+            <Button variant="secondary" onClick={() => setPicked(new Set(free.map((a) => a.ad_account_id)))}>Tick all</Button>
+            <Button variant="secondary" onClick={() => setPicked(new Set())}>Untick all</Button>
+          </div>
+          <div className="max-h-96 overflow-auto rounded border border-slate-200">
+            {items.map((a) => (
+              <label key={a.ad_account_id} className={`flex items-center gap-3 border-b border-slate-100 px-3 py-1.5 text-sm ${a.connected ? 'text-slate-400' : ''}`}>
+                <input type="checkbox" disabled={a.connected} checked={picked.has(a.ad_account_id)} onChange={() => toggle(a.ad_account_id)} />
+                <span className="flex-1">{a.name || '(no name)'} <span className="text-xs text-slate-500">act_{a.ad_account_id}</span></span>
+                <span className="text-xs">{a.currency} · {FB_STATUS[a.account_status] ?? a.account_status}{a.connected ? ' · connected' : ''}</span>
+              </label>
+            ))}
+          </div>
+          <div className="mt-2">
+            <Button disabled={!picked.size || connect.isPending} onClick={() => connect.mutate()}>
+              {connect.isPending ? 'Adding…' : `Add ${picked.size} account(s)`}
+            </Button>
+          </div>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+/** Conversions API pixels entered once; campaigns pick one. */
+function SavedPixels() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ['fb', 'pixels'], queryFn: () => api('/fb/pixels') });
+  const [form, setForm] = useState({ name: '', pixel_id: '', token: '' });
+  const [renew, setRenew] = useState({ id: null, token: '' });
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ['fb', 'pixels'] });
+    qc.invalidateQueries({ queryKey: ['capi'] });
+  };
+  const add = useMutation({
+    mutationFn: () => api('/fb/pixels', { method: 'POST', body: form }),
+    onSuccess: () => { setForm({ name: '', pixel_id: '', token: '' }); refresh(); },
+  });
+  const replace = useMutation({
+    mutationFn: (p) => api(`/fb/pixels/${p.id}`, { method: 'PUT', body: { name: p.name, token: renew.token } }),
+    onSuccess: () => { setRenew({ id: null, token: '' }); refresh(); },
+  });
+  const remove = useMutation({ mutationFn: (id) => api(`/fb/pixels/${id}`, { method: 'DELETE' }), onSuccess: refresh });
+  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+
+  return (
+    <Card className="mt-6">
+      <h2 className="mb-1 font-medium">Saved pixels (Conversions API)</h2>
+      <p className="mb-3 text-xs text-slate-500">
+        Enter a pixel and its token once; each campaign then picks it from a list. Replacing a token here changes every campaign that uses the pixel.
+      </p>
+      <ErrorBox error={q.error ?? add.error ?? replace.error ?? remove.error} />
+      <DataTable
+        rows={q.data?.items}
+        rowKey={(p) => p.id}
+        empty="No saved pixel yet."
+        columns={[
+          { key: 'name', label: 'Name' },
+          { key: 'pixel_id', label: 'Pixel ID' },
+          { key: 'campaigns', label: 'Campaigns', render: (p) => p.campaigns },
+          {
+            key: 'actions',
+            label: '',
+            render: (p) => (renew.id === p.id ? (
+              <div className="flex flex-wrap gap-2">
+                <input aria-label="New token" type="password" autoComplete="off" className={`${inputClass} !w-64`} value={renew.token} onChange={(e) => setRenew({ id: p.id, token: e.target.value })} />
+                <Button disabled={!renew.token || replace.isPending} onClick={() => replace.mutate(p)}>Save token</Button>
+                <Button variant="secondary" onClick={() => setRenew({ id: null, token: '' })}>Cancel</Button>
+              </div>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                <Button variant="secondary" onClick={() => setRenew({ id: p.id, token: '' })}>Replace token</Button>
+                <Button variant="danger" onClick={() => window.confirm(`Delete pixel "${p.name}"?`) && remove.mutate(p.id)}>Delete</Button>
+              </div>
+            )),
+          },
+        ]}
+      />
+      <form className="mt-3 grid gap-3 sm:grid-cols-4" onSubmit={(e) => { e.preventDefault(); add.mutate(); }}>
+        <Field label="Name"><input className={inputClass} required value={form.name} onChange={set('name')} /></Field>
+        <Field label="Pixel ID"><input className={inputClass} required value={form.pixel_id} onChange={set('pixel_id')} /></Field>
+        <Field label="Conversions API token" hint="Events Manager → Settings. Stored encrypted.">
+          <input type="password" autoComplete="off" className={inputClass} required value={form.token} onChange={set('token')} />
+        </Field>
+        <div className="flex items-end"><Button type="submit" disabled={add.isPending}>Save pixel</Button></div>
+      </form>
+    </Card>
+  );
+}
+
 export default function Facebook() {
   const qc = useQueryClient();
   const admin = useUser().role === 'admin';
@@ -168,6 +323,7 @@ export default function Facebook() {
   return (
     <div>
       <PageHeader title="Facebook">
+        {admin && <Button variant="secondary" onClick={() => setEditing('token')}>Connect from a token</Button>}
         {admin && <Button onClick={() => setEditing('new')}>Connect ad account</Button>}
       </PageHeader>
       <ErrorBox error={q.error ?? importNow.error ?? test.error ?? remove.error} />
@@ -178,7 +334,8 @@ export default function Facebook() {
           {a.name} uses the time zone {a.timezone}, not {q.data.report_timezone}. Its days do not line up exactly with the tracker&apos;s days.
         </Notice>
       ))}
-      {editing && (
+      {editing === 'token' && <ConnectFromToken owners={owners} onDone={() => setEditing(null)} />}
+      {editing && editing !== 'token' && (
         <AccountForm
           key={editing === 'new' ? 'new' : editing.id}
           initial={editing === 'new' ? null : editing}
@@ -221,7 +378,7 @@ export default function Facebook() {
         ]}
       />
       <p className="mt-2 text-xs text-slate-500">
-        Spend is imported every 30 minutes for the last 3 days. Today&apos;s cost is provisional: Facebook still changes it.
+        Spend is imported every 20 minutes for the last 3 days. Today&apos;s cost is provisional: Facebook still changes it.
       </p>
 
       <Spend accounts={q.data?.items ?? []} />
@@ -240,6 +397,8 @@ export default function Facebook() {
           />
         </>
       )}
+
+      {admin && <SavedPixels />}
 
       {admin && q.data && (
         <Card className="mt-6">

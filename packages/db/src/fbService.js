@@ -167,6 +167,10 @@ async function alertUnattributed(db, account, date, alert) {
 export async function importAll(db, opts) {
   const { rows } = await db.query('SELECT * FROM fb_accounts WHERE active ORDER BY id');
   const results = [];
-  for (const account of rows) results.push({ id: account.id, ...(await importAccount(db, account, opts)) });
+  // An account that was never imported (just connected) pulls the long window first.
+  for (const account of rows) {
+    const days = opts?.days ?? (account.last_import_at ? IMPORT_DAYS : FIRST_IMPORT_DAYS);
+    results.push({ id: account.id, ...(await importAccount(db, account, { ...opts, days })) });
+  }
   return results;
 }

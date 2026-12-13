@@ -26,7 +26,7 @@ const savedSchema = z.object({ name: z.string().trim().min(1, 'Name is required'
 const CSV_METRICS = [
   'clicks', 'unique_clicks', 'bots', 'lp_clicks', 'leads', 'sales', 'rejected', 'trash', 'conversions',
   'revenue_hold_inr', 'revenue_confirmed_inr', 'revenue_rejected_inr', 'payout_inr', 'cost_inr', 'profit_inr',
-  'cr', 'epc', 'roi', 'cpa',
+  'cr', 'epc', 'roi', 'cpa', 'cpl',
 ];
 
 /** Quotes a CSV cell; text that a spreadsheet would run as a formula is prefixed with '. */

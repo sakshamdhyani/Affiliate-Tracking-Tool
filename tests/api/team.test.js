@@ -175,7 +175,7 @@ describe('v0.5 team', () => {
     const range = { from: today(), to: today() };
     const csv = await agent.post('/api/reports/export').send({ ...range, group_by: ['campaign_id'] }).expect(200);
     const header = csv.text.split('\n')[0];
-    expect(header).toBe('campaign_id,clicks,unique_clicks,bots,lp_clicks,leads,sales,rejected,trash,conversions,payout_inr,cost_inr,cr,cpa');
+    expect(header).toBe('campaign_id,clicks,unique_clicks,bots,lp_clicks,leads,sales,rejected,trash,conversions,payout_inr,cost_inr,cr,cpa,cpl');
     expect(scannable(csv.text)).not.toMatch(/900|go-other|Campaign go-other/);
 
     // Every screen the buyer has, scanned the same way.

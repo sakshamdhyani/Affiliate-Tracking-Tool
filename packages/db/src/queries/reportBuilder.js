@@ -125,7 +125,7 @@ export function buildReport(scope, def, tz = TZ) {
 const ratio = (a, b) => (b ? Math.round((a / b) * 10_000) / 10_000 : null);
 
 /**
- * Adds conversions, profit, CR, EPC, ROI and CPA. Revenue and profit count confirmed money only.
+ * Adds conversions, profit, CR, EPC, ROI, CPA and CPL. Revenue and profit count confirmed money only.
  * Cost follows each campaign's cost mode; in "payout" mode it is the payable payout.
  */
 export function withMetrics(row) {
@@ -140,6 +140,8 @@ export function withMetrics(row) {
     epc: ratio(revenue, row.clicks),
     roi: ratio(profit, row.cost_inr),
     cpa: row.cost_inr ? ratio(row.cost_inr, conversions) : null,
+    // Every lead that came in, also when it later became a sale or was rejected; not trash.
+    cpl: row.cost_inr ? ratio(row.cost_inr, row.leads + row.sales + row.rejected) : null,
   };
 }
 

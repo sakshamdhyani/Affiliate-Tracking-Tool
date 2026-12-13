@@ -41,9 +41,11 @@ async function capiJob(db, { click, conversion, status, hashes }) {
   const { rows } = await db.query(
     `SELECT c.alias, d.host, c.capi_event_map->>$2 AS event_name, l.url AS landing_url, o.url AS offer_url
        FROM campaigns c JOIN domains d ON d.id = c.domain_id
+       LEFT JOIN fb_pixels p ON p.id = c.fb_pixel_id
        LEFT JOIN landings l ON l.id = $3 AND l.type = 'redirect'
        LEFT JOIN offers o ON o.id = $4 AND o.type = 'redirect'
-      WHERE c.id = $1 AND c.capi_pixel_id IS NOT NULL AND c.capi_token_encrypted IS NOT NULL`,
+      WHERE c.id = $1 AND COALESCE(p.pixel_id, c.capi_pixel_id) IS NOT NULL
+        AND COALESCE(p.token_encrypted, c.capi_token_encrypted) IS NOT NULL`,
     [conversion.campaign_id, status, click.landing_id ?? null, click.offer_id ?? null],
   );
   const c = rows[0];

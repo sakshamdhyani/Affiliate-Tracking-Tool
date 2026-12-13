@@ -118,9 +118,11 @@ and put the connection strings in `.env` (`DATABASE_URL`, optionally `TEST_DATAB
 **Facebook spend** (only if you run Facebook ads):
 
 1. In Meta Business settings create a system user, give it the ad account and generate a token with `ads_read`.
-2. Set `APP_KEY` in `.env`, then **Facebook → Connect ad account**. The last 7 days are imported; after that every 30 minutes.
+2. Set `APP_KEY` in `.env`, then **Facebook → Connect ad account**, or, for many accounts, **Connect from a token**: paste one system user token, tick the ad accounts it lists, and add them together. A new account imports its last 7 days on the next run; after that spend is imported every 20 minutes.
 3. **Sources → New Facebook source** and paste the shown string into each ad's *URL parameters*.
 4. In the campaign choose cost mode *Facebook ad spend* and the account.
+
+**Saved pixels** (Facebook → Saved pixels): enter each Conversions API pixel and token once; a campaign then picks it from a list, and replacing a token there changes every campaign that uses it. Reports have a **CPL** column (cost ÷ leads that came in, also those that became sales or were rejected, not trash).
 
 Spend that matches no clicks is listed under **Facebook → Unattributed spend**. If an account bills in another currency, enter exchange rates in Settings.
 

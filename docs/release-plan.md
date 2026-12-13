@@ -868,7 +868,7 @@ Media buyer campaigns move off Keitaro: Facebook spend flows into reports automa
 | ID | As a… | I want… | So that… |
 | --- | --- | --- | --- |
 | US-1001 | Admin | to connect Facebook ad accounts whenever we buy them | their spend is tracked |
-| US-1002 | Media buyer | ad set spend imported every 30 minutes | I see real cost and profit during the day |
+| US-1002 | Media buyer | ad set spend imported every 20 minutes (30 in the first plan; changed in v1.4) | I see real cost and profit during the day |
 | US-1003 | Admin | each campaign's cost to follow its mode (payout, facebook, manual) | profit is right for affiliate and own-ads traffic |
 | US-1004 | Media buyer | leads and sales sent to Facebook as events | Facebook optimises for buyers |
 | US-1005 | Admin | to see spend that couldn't be matched to clicks | I can fix broken ad URLs |
@@ -886,7 +886,7 @@ Media buyer campaigns move off Keitaro: Facebook spend flows into reports automa
 
 **Connecting an account.** The panel calls the API with the token to read the account's name, currency and time zone; on success it's saved and a first import of the last 7 days starts.
 
-**Cost import (worker every 30 minutes, per account):**
+**Cost import (worker every 20 minutes since v1.4, was 30; per account):**
 
 1. Request ad-set-level insights with daily breakdown for the last 3 days (today and 2 days back), fields: ad set ID and name, campaign ID and name, spend, impressions, clicks.
 2. Follow paging; watch Meta's usage headers and slow down above 75% of the limit.
@@ -1168,3 +1168,61 @@ a "show archived" switch; audit records for all three.
 | T-1306 | A media buyer gets 404 for another buyer's campaign on all four routes |
 | T-1307 | Archive, restore, clone and delete are written to the audit log |
 | T-1308 | Migration 0009 up → down → up |
+
+## v1.4 — Facebook at scale (owner's request 2026-12-13; he runs 53 ad accounts and 16 pixels in Keitaro)
+
+### Goal
+
+Connecting and running many Facebook accounts is quick, and the numbers a Facebook buyer watches are there. In v1.0 every
+ad account is entered one by one with its own token, and the Conversions API pixel and token are typed again in every
+campaign. With 53 accounts and 16 pixels that is slow and error-prone.
+
+### Scope
+
+**In:**
+1. **Connect from one token:** paste a system-user token, the tracker lists every ad account the token can read (marking
+   the ones already connected), the admin ticks the ones to add and optionally picks the media buyer. One encrypted copy of
+   the token is stored per account (the model of v1.0 does not change).
+2. **First import for new accounts:** an account that has never been imported pulls `FIRST_IMPORT_DAYS` days on the next
+   run; later runs keep the short window.
+3. **Saved pixels:** a list of pixels (name, pixel ID, token, stored encrypted) the admin enters once; a campaign picks one
+   instead of typing the pixel ID and token. Replacing the token of a saved pixel changes every campaign that uses it.
+4. **CPL** (cost per lead) column in reports.
+5. **Facebook spend import every 20 minutes** (was 30).
+
+**Not in:** "Log in with Facebook" (needs a Meta app review), TikTok and Google Ads, moving spend between accounts,
+per-account import intervals, importing without a token.
+
+### Technical design
+
+- Core: `listAdAccounts({token, version, fetchImpl})` reads `GET /{version}/me/adaccounts?fields=account_id,name,currency,timezone_name,account_status`, following `paging.next` on Facebook's own host only (as for insights).
+- `POST /api/fb/discover {token}` → `{items: [{ad_account_id, name, currency, timezone, account_status, connected}]}`. The token is used for this call only and is not stored or returned. Admin only.
+- `POST /api/fb/accounts/bulk {token, ad_account_ids[], owner_user_id?}` → `{created: [...], skipped: [{ad_account_id, reason}]}`. Needs `APP_KEY`. An account the token cannot read, or that is already connected, is skipped with the reason; one failure never stops the others. No import inline (it would time out for many accounts).
+- `importAll` uses `FIRST_IMPORT_DAYS` for accounts with no `last_import_at`, `IMPORT_DAYS` otherwise.
+- Migration 0010: `fb_pixels (id, pixel_id unique, name, token_encrypted, created_at)` and `campaigns.fb_pixel_id → fb_pixels`.
+- `GET/POST /api/fb/pixels`, `PUT/DELETE /api/fb/pixels/:id`: admin only, tokens never returned, delete refused (409) while a campaign uses the pixel.
+- `PUT /api/campaigns/:id/capi` accepts `saved_pixel_id`; when set, the campaign's own pixel ID and token are cleared. Everything that reads CAPI settings (the click-to-conversion job, the test event, the worker) resolves the saved pixel first, so a token replaced in the saved pixel takes effect at once. Event map and test code stay per campaign.
+- CPL = cost ÷ (leads + sales + rejected), i.e. every lead that came in except trash; null when there are none. Added to the report builder, the saved reports, the CSV export and the totals row.
+- The worker's Facebook job runs every 20 minutes. Accounts are still imported one at a time and an account's failure is recorded and does not stop the next.
+
+### Acceptance criteria
+
+- With one token, 50+ accounts can be listed and 50 added in one action; each ends up with an encrypted token, currency, time zone, optional owner, and is imported on the next run with the long window.
+- Already-connected accounts and accounts the token cannot read are reported, not duplicated or silently dropped.
+- A saved pixel is entered once; two campaigns using it send events with its pixel and token; replacing the saved token changes both without touching the campaigns.
+- Neither token is ever returned by the API or shown in the audit log.
+- CPL in a report equals cost ÷ (leads + sales + rejected) for every grouping.
+
+### Test cases
+
+| ID | Case |
+| --- | --- |
+| T-1401 | Discover lists the accounts a token can read (several pages), marks connected ones, stores nothing and returns no token |
+| T-1402 | Bulk connect adds the ticked accounts with one encrypted token and the chosen owner; skips connected ones and ones the token cannot read; refuses without APP_KEY |
+| T-1403 | A never-imported account is imported with the long window by the scheduled run, later runs use the short window |
+| T-1404 | Saved pixels: create, list (no token, campaigns-using count), update, delete refused while a campaign uses it |
+| T-1405 | Two campaigns on one saved pixel send events with its pixel and token; replacing the saved token changes both; a campaign's own pixel still works |
+| T-1406 | CPL = cost ÷ (leads + sales + rejected), null with no leads; in the CSV and the saved report |
+| T-1407 | A media buyer gets 403 on discover, bulk connect and pixels |
+| T-1408 | Audit log records bulk connect and pixel changes without any token |
+| T-1409 | Migration 0010 up → down → up |

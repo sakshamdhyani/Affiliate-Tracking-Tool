@@ -119,9 +119,13 @@ export async function syncLog(db, scope) {
 
 // ── Conversions API ─────────────────────────────────────────────
 
+/** The pixel and token a campaign sends with: its saved pixel if it has one, else its own. */
 export async function capiSettings(db, campaignId) {
   const { rows } = await db.query(
-    'SELECT capi_pixel_id, capi_token_encrypted, capi_event_map, capi_test_code FROM campaigns WHERE id = $1',
+    `SELECT COALESCE(p.pixel_id, c.capi_pixel_id) AS capi_pixel_id,
+            COALESCE(p.token_encrypted, c.capi_token_encrypted) AS capi_token_encrypted,
+            c.capi_event_map, c.capi_test_code, c.fb_pixel_id, p.name AS fb_pixel_name
+       FROM campaigns c LEFT JOIN fb_pixels p ON p.id = c.fb_pixel_id WHERE c.id = $1`,
     [campaignId],
   );
   return rows[0] ?? null;
@@ -129,10 +133,44 @@ export async function capiSettings(db, campaignId) {
 
 export async function saveCapiSettings(db, campaignId, s) {
   await db.query(
-    `UPDATE campaigns SET capi_pixel_id = $2, capi_token_encrypted = $3, capi_event_map = $4, capi_test_code = $5, updated_at = now()
+    `UPDATE campaigns SET capi_pixel_id = $2, capi_token_encrypted = $3, capi_event_map = $4, capi_test_code = $5,
+            fb_pixel_id = $6, updated_at = now()
       WHERE id = $1`,
-    [campaignId, s.pixelId, s.tokenEncrypted, JSON.stringify(s.eventMap), s.testCode],
+    [campaignId, s.pixelId, s.tokenEncrypted, JSON.stringify(s.eventMap), s.testCode, s.fbPixelId ?? null],
   );
+}
+
+// ── Saved pixels ────────────────────────────────────────────────
+
+const PIXEL = `
+  SELECT p.id, p.pixel_id, p.name, p.created_at,
+         (SELECT count(*)::int FROM campaigns c WHERE c.fb_pixel_id = p.id) AS campaigns
+    FROM fb_pixels p`;
+
+export async function listPixels(db) {
+  return (await db.query(`${PIXEL} ORDER BY p.name, p.id`)).rows;
+}
+
+export async function getPixel(db, id) {
+  return (await db.query(`${PIXEL} WHERE p.id = $1`, [id])).rows[0] ?? null;
+}
+
+export async function createPixel(db, p) {
+  const { rows } = await db.query('INSERT INTO fb_pixels (pixel_id, name, token_encrypted) VALUES ($1, $2, $3) RETURNING id', [p.pixelId, p.name, p.tokenEncrypted]);
+  return rows[0].id;
+}
+
+export async function updatePixel(db, id, p) {
+  await db.query('UPDATE fb_pixels SET name = $2, token_encrypted = COALESCE($3, token_encrypted) WHERE id = $1', [id, p.name, p.tokenEncrypted ?? null]);
+}
+
+export async function removePixel(db, id) {
+  await db.query('DELETE FROM fb_pixels WHERE id = $1', [id]);
+}
+
+/** Ad account IDs already connected, for the "connect from a token" list. */
+export async function connectedAccountIds(db) {
+  return new Set((await db.query('SELECT ad_account_id FROM fb_accounts')).rows.map((r) => r.ad_account_id));
 }
 
 export async function logCapi(db, e) {

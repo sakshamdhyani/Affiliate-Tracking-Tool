@@ -1,6 +1,6 @@
 # Project status
 
-_Last updated: 2026-12-13 — v1.3 campaign archive/clone/delete added (spec gap), first deployment on a DigitalOcean droplet works; earlier: v1.2 daily roll-up built and measured: little gain on generated data, see below; v1.1 partly done (what needs no real traffic); v1.0 not verified against Facebook; full test suite green on the Mac (227 passed, 3 skipped)._
+_Last updated: 2026-12-13 — v1.4 Facebook at scale built (connect many accounts from one token, saved pixels, CPL, 20-minute import); v1.3 campaign archive/clone/delete added (spec gap), first deployment on a DigitalOcean droplet works; earlier: v1.2 daily roll-up built and measured: little gain on generated data, see below; v1.1 partly done (what needs no real traffic); v1.0 not verified against Facebook; full test suite green on the Mac (227 passed, 3 skipped)._
 
 ## Source documents
 
@@ -14,7 +14,22 @@ https://claude.ai/artifact/VrGatXc6tfzCN4j75eWSMc. If they change, update the co
 
 Working rule: **follow the release plan exactly, one release at a time. Do not add features from later releases.**
 
-## Where we are: v1.3 "Campaign housekeeping" (built; panel buttons not clicked through by hand yet)
+## Where we are: v1.4 "Facebook at scale" (built; the new Facebook screens not clicked through, no real Facebook account used)
+
+Owner's request 2026-12-13: Keitaro runs 53 ad accounts for costs and 16 pixels for conversions; entering those one by one was too slow.
+Plan: last section of [`release-plan.md`](release-plan.md). `npm test` 252 passed, 3 skipped (T-1401 … T-1408 in `tests/api/fbscale.test.js`); migration 0010 up → down → up works.
+
+- **Connect from one token:** `POST /api/fb/discover` lists every ad account a token can read (several pages, connected ones marked, nothing stored); `POST /api/fb/accounts/bulk` adds the ticked ones with an optional media buyer. A never-imported account pulls 7 days on the worker's next run.
+- **Saved pixels:** `fb_pixels` + `campaigns.fb_pixel_id`; a campaign picks a saved pixel, and the pixel/token are looked up at send time, so replacing a saved token changes all campaigns using it. Delete is refused while a campaign uses one.
+- **CPL** in reports, CSV and totals: cost ÷ (leads + sales + rejected). CPA (cost ÷ leads + sales) is unchanged.
+- **Facebook import every 20 minutes** (was 30). `docs/spec.md` and the v1.0 plan lines were changed to match.
+- A test (T-0504) pinned the exact CSV header; it now includes `cpl`.
+- **Not verified:** the new panel screens (build passes, nobody clicked them); everything against real Facebook (stand-in only); 53 accounts at once. Try with a few real accounts first.
+- **Not in:** "Log in with Facebook" (needs a Meta app review), TikTok, Google Ads.
+
+## Earlier: v1.3 "Campaign housekeeping"
+
+(Built; panel buttons not clicked through by hand yet.)
 
 The spec lists "Clone campaign, archive/restore", which v0.1–v1.2 never built; delete was missing too. The owner asked for all three
 on 2026-12-13; the plan is the last section of [`release-plan.md`](release-plan.md). `npm test` 244 passed, 3 skipped

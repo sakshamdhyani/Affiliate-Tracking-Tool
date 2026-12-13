@@ -74,6 +74,29 @@ export async function fetchAccount({ accountId, token, version, fetchImpl }) {
   return { name: data.name, currency: data.currency, timezone: data.timezone_name };
 }
 
+/** Every ad account the token can read (several pages). Used to pick which ones to connect. */
+export async function listAdAccounts({ token, version, fetchImpl }) {
+  const query = new URLSearchParams({ fields: 'account_id,name,currency,timezone_name,account_status', limit: '200' });
+  let url = `${GRAPH_URL}/${version}/me/adaccounts?${query}`;
+  const items = [];
+  for (let page = 0; url; page++) {
+    if (page >= MAX_PAGES) throw new FacebookError('Facebook returned too many pages');
+    const { data } = await request(url, { token, fetchImpl });
+    for (const a of data.data ?? []) {
+      items.push({
+        adAccountId: cleanAccountId(a.account_id ?? a.id),
+        name: a.name ?? '',
+        currency: a.currency ?? null,
+        timezone: a.timezone_name ?? null,
+        accountStatus: a.account_status ?? null,
+      });
+    }
+    const next = data.paging?.next;
+    url = next && next.startsWith(`${GRAPH_URL}/`) ? next : null;
+  }
+  return items;
+}
+
 /** One row per ad set and day. Slows down when Meta says more than 75% of the limit is used. */
 export async function fetchInsights({
   accountId, token, version, since, until, fetchImpl, sleep = (ms) => new Promise((r) => setTimeout(r, ms)),

@@ -25,7 +25,7 @@ const METRICS = {
   conversions: ['Conversions', num], cr: ['CR', percent], epc: ['EPC', orDash],
   revenue_hold_inr: ['Revenue hold', rupees], revenue_confirmed_inr: ['Revenue confirmed', rupees],
   revenue_rejected_inr: ['Revenue rejected', rupees], payout_inr: ['Payout', rupees], cost_inr: ['Cost', rupees],
-  profit_inr: ['Profit', rupees], roi: ['ROI', percent], cpa: ['CPA', orDash],
+  profit_inr: ['Profit', rupees], roi: ['ROI', percent], cpa: ['CPA', orDash], cpl: ['CPL', orDash],
 };
 const DEFAULT_METRICS = ['clicks', 'unique_clicks', 'leads', 'sales', 'cr', 'revenue_confirmed_inr', 'revenue_hold_inr', 'payout_inr', 'cost_inr', 'profit_inr'];
 const REVENUE = /revenue|profit|^roi$|^epc$/;
@@ -42,6 +42,8 @@ function total(rows) {
   t.epc = t.clicks ? t.revenue_confirmed_inr / t.clicks : null;
   t.roi = t.cost_inr ? t.profit_inr / t.cost_inr : null;
   t.cpa = t.cost_inr && t.conversions ? t.cost_inr / t.conversions : null;
+  const leadsIn = t.leads + t.sales + t.rejected;
+  t.cpl = t.cost_inr && leadsIn ? t.cost_inr / leadsIn : null;
   return t;
 }
 

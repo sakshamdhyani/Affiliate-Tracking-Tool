@@ -147,7 +147,7 @@ Incoming postbacks from the CRM are handled by the click server in one database 
 ### Facebook
 
 - Connect ad accounts with a system-user token.
-- **Cost import**: spend by ad set and day, every 30 minutes; the last 3 days re-pulled each run.
+- **Cost import**: spend by ad set and day, every 20 minutes (owner's change, 2026-12-13, was 30); the last 3 days re-pulled each run.
 - **Conversions API**: map statuses to events (lead → Lead, sale → Purchase); send `fbc` from `fbclid`, IP, user agent, event time, value, `event_id` = subid + status.
 - Import and send logs in the panel.
 
@@ -405,7 +405,7 @@ The build runs in **2-week sprints**, and every sprint ends with a release deplo
 **v1.0 Facebook** — media buyer traffic.
 
 - Connect Facebook ad accounts (admin); system-user token stored encrypted.
-- Cost import by ad set and day, every 30 minutes, last 3 days re-pulled.
+- Cost import by ad set and day, every 20 minutes (was 30; changed 2026-12-13), last 3 days re-pulled.
 - Cost modes `payout`, `facebook`, `manual` used in every report.
 - Conversions API: status-to-event mapping, `fbc` from `fbclid`, event ID to avoid duplicates; send log.
 - Nightly backups off the server; health checks and disk alerts.

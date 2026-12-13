@@ -3,7 +3,7 @@
 import express from 'express';
 import { z } from 'zod';
 import {
-  STATUSES, FacebookError, capiEvent, cleanAccountId, decryptSecret, encryptSecret, fetchAccount, sendCapiEvents,
+  STATUSES, FacebookError, capiEvent, cleanAccountId, decryptSecret, encryptSecret, fetchAccount, listAdAccounts, sendCapiEvents,
 } from '@tracker/core';
 import { FIRST_IMPORT_DAYS, IMPORT_DAYS, SYSTEM, campaigns, facebook, importAccount, settings, users } from '@tracker/db';
 import { adminOnly } from '../auth.js';
@@ -24,6 +24,18 @@ const updateSchema = z.object({
   owner_user_id: owner,
   active: z.boolean().default(true),
 });
+const accountIdText = z.string().transform(cleanAccountId).pipe(z.string().regex(/^\d{5,25}$/, 'The ad account ID is a number (with or without act_)'));
+const discoverSchema = z.object({ token: accessToken });
+const bulkSchema = z.object({
+  token: accessToken,
+  ad_account_ids: z.array(accountIdText).min(1, 'Tick at least one account').max(500),
+  owner_user_id: owner,
+});
+const pixelSchema = z.object({
+  name: z.string().trim().min(1, 'Name is required').max(100),
+  pixel_id: z.string().trim().regex(/^\d{5,25}$/, 'The pixel ID is a number'),
+  token: accessToken.optional().or(z.literal('').transform(() => undefined)),
+});
 const spendQuery = z.object({ account: optionalId, from: date, to: date });
 
 const needKey = (cfg) => {
@@ -33,6 +45,16 @@ const needKey = (cfg) => {
 export function facebookRouter({ pool, cfg, fbFetch, alert = null }) {
   const router = express.Router();
   const version = async () => (await settings.get(pool, 'fb_api_version')) ?? 'v26.0';
+
+  /** The ad accounts a token can read, Facebook's own message as a 400. */
+  async function readableAccounts(token) {
+    try {
+      return await listAdAccounts({ token, version: await version(), fetchImpl: fbFetch });
+    } catch (err) {
+      if (err instanceof FacebookError) throw new HttpError(400, `Facebook: ${err.message}`);
+      throw err;
+    }
+  }
 
   /** Facebook's own message, as a 400. */
   async function details(accountId, token) {
@@ -67,6 +89,49 @@ export function facebookRouter({ pool, cfg, fbFetch, alert = null }) {
       app_key_set: Boolean(cfg.APP_KEY),
       report_timezone: cfg.REPORT_TZ,
     });
+  });
+
+  // The accounts one token can read, with the ones already connected marked. Nothing is stored.
+  router.post('/discover', adminOnly, async (req, res) => {
+    const { token } = parse(discoverSchema, req.body ?? {});
+    const connected = await facebook.connectedAccountIds(pool);
+    const items = (await readableAccounts(token)).map((a) => ({
+      ad_account_id: a.adAccountId, name: a.name, currency: a.currency, timezone: a.timezone,
+      account_status: a.accountStatus, connected: connected.has(a.adAccountId),
+    }));
+    res.json({ items });
+  });
+
+  // Adds the ticked accounts with one token. Imports are not done here (too slow for many accounts):
+  // the worker's next run pulls the first days of each new account.
+  router.post('/accounts/bulk', adminOnly, async (req, res) => {
+    needKey(cfg);
+    const d = parse(bulkSchema, req.body ?? {});
+    await checkOwner(d.owner_user_id);
+    const readable = new Map((await readableAccounts(d.token)).map((a) => [a.adAccountId, a]));
+    const tokenEncrypted = encryptSecret(d.token, cfg.APP_KEY);
+    const created = [];
+    const skipped = [];
+    for (const adAccountId of new Set(d.ad_account_ids)) {
+      const info = readable.get(adAccountId);
+      if (!info) {
+        skipped.push({ ad_account_id: adAccountId, reason: 'this token cannot read the account' });
+      } else if (!info.currency || !info.timezone) {
+        skipped.push({ ad_account_id: adAccountId, reason: 'Facebook did not return its currency or time zone' });
+      } else {
+        try {
+          const id = await facebook.createAccount(pool, {
+            adAccountId, name: info.name || `Account ${adAccountId}`, currency: info.currency, timezone: info.timezone,
+            tokenEncrypted, ownerUserId: d.owner_user_id,
+          });
+          created.push({ id, ad_account_id: adAccountId, name: info.name });
+        } catch (err) {
+          if (err.code !== '23505') throw err;
+          skipped.push({ ad_account_id: adAccountId, reason: 'already connected' });
+        }
+      }
+    }
+    res.status(201).json({ created, skipped, total: new Set(d.ad_account_ids).size, applied: created.length });
   });
 
   // A valid token shows the account's name, currency and time zone; then 7 days are imported.
@@ -123,6 +188,36 @@ export function facebookRouter({ pool, cfg, fbFetch, alert = null }) {
     res.json(await runImport((await existing(req)).id, days));
   });
 
+  // ── Saved pixels (Conversions API): entered once, picked by campaigns ──
+  router.get('/pixels', adminOnly, async (req, res) => res.json({ items: await facebook.listPixels(pool) }));
+
+  router.post('/pixels', adminOnly, async (req, res) => {
+    needKey(cfg);
+    const d = parse(pixelSchema, req.body ?? {});
+    if (!d.token) throw new HttpError(400, 'token: enter the Conversions API token of this pixel');
+    const id = await facebook.createPixel(pool, { pixelId: d.pixel_id, name: d.name, tokenEncrypted: encryptSecret(d.token, cfg.APP_KEY) }).catch((err) => {
+      throw err.code === '23505' ? new HttpError(409, 'pixel_id: already saved') : err;
+    });
+    res.status(201).json(await facebook.getPixel(pool, id));
+  });
+
+  router.put('/pixels/:id', adminOnly, async (req, res) => {
+    const id = parseId(req.params.id);
+    if (!(await facebook.getPixel(pool, id))) throw notFound('Pixel not found');
+    const d = parse(pixelSchema.omit({ pixel_id: true }), req.body ?? {});
+    if (d.token) needKey(cfg);
+    await facebook.updatePixel(pool, id, { name: d.name, tokenEncrypted: d.token ? encryptSecret(d.token, cfg.APP_KEY) : null });
+    res.json(await facebook.getPixel(pool, id));
+  });
+
+  router.delete('/pixels/:id', adminOnly, async (req, res) => {
+    const pixel = await facebook.getPixel(pool, parseId(req.params.id));
+    if (!pixel) throw notFound('Pixel not found');
+    if (pixel.campaigns) throw new HttpError(409, `${pixel.campaigns} campaign(s) use this pixel; change them first`);
+    await facebook.removePixel(pool, pixel.id);
+    res.status(204).end();
+  });
+
   router.get('/costs', async (req, res) => res.json({ items: await facebook.costs(pool, req.scope, parse(spendQuery, req.query)) }));
   router.get('/unattributed', async (req, res) => res.json({ items: await facebook.unattributed(pool, req.scope, parse(spendQuery, req.query)) }));
 
@@ -144,7 +239,12 @@ const capiSchema = z.object({
   token: accessToken.nullable().optional().or(z.literal('').transform(() => undefined)),
   event_map: z.partialRecord(z.enum(STATUSES), eventName).default({ lead: 'Lead', sale: 'Purchase' }),
   test_code: z.string().trim().max(50).regex(/^[A-Za-z0-9]*$/).nullable().optional().or(z.literal('').transform(() => null)),
+  // A saved pixel replaces the campaign's own pixel ID and token.
+  saved_pixel_id: z.coerce.number().int().positive().nullable().optional().default(null),
 });
+
+const campaignOwnCapi = async (pool, id) =>
+  (await pool.query('SELECT capi_pixel_id, capi_token_encrypted FROM campaigns WHERE id = $1', [id])).rows[0];
 
 export function capiRouter({ pool, cfg, fbFetch }) {
   const router = express.Router();
@@ -156,7 +256,10 @@ export function capiRouter({ pool, cfg, fbFetch }) {
   }
   const view = async (id) => {
     const s = await facebook.capiSettings(pool, id);
-    return { pixel_id: s.capi_pixel_id, has_token: Boolean(s.capi_token_encrypted), event_map: s.capi_event_map, test_code: s.capi_test_code };
+    return {
+      pixel_id: s.capi_pixel_id, has_token: Boolean(s.capi_token_encrypted), event_map: s.capi_event_map, test_code: s.capi_test_code,
+      saved_pixel_id: s.fb_pixel_id, saved_pixel_name: s.fb_pixel_name,
+    };
   };
 
   router.get('/campaigns/:id/capi', async (req, res) => res.json(await view((await campaign(req)).id)));
@@ -166,11 +269,18 @@ export function capiRouter({ pool, cfg, fbFetch }) {
     const { id } = await campaign(req);
     const d = parse(capiSchema, req.body ?? {});
     if (d.token) needKey(cfg);
-    const current = await facebook.capiSettings(pool, id);
+    const eventMap = Object.fromEntries(Object.entries(d.event_map).filter(([, name]) => name));
+    if (d.saved_pixel_id) {
+      if (!(await facebook.getPixel(pool, d.saved_pixel_id))) throw new HttpError(400, 'saved_pixel_id: pixel not found');
+      // The saved pixel's ID and token are used; the campaign keeps none of its own.
+      await facebook.saveCapiSettings(pool, id, { pixelId: null, tokenEncrypted: null, eventMap, testCode: d.test_code ?? null, fbPixelId: d.saved_pixel_id });
+      return res.json(await view(id));
+    }
+    // Own pixel: the campaign's own token (the saved pixel's, if it had one, is not copied).
+    const current = await campaignOwnCapi(pool, id);
     let tokenEncrypted = current.capi_token_encrypted;
     if (d.token !== undefined) tokenEncrypted = d.token ? encryptSecret(d.token, cfg.APP_KEY) : null;
-    const eventMap = Object.fromEntries(Object.entries(d.event_map).filter(([, name]) => name));
-    await facebook.saveCapiSettings(pool, id, { pixelId: d.pixel_id ?? null, tokenEncrypted, eventMap, testCode: d.test_code ?? null });
+    await facebook.saveCapiSettings(pool, id, { pixelId: d.pixel_id ?? null, tokenEncrypted, eventMap, testCode: d.test_code ?? null, fbPixelId: null });
     res.json(await view(id));
   });
 

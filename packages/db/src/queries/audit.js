@@ -7,6 +7,7 @@ export const AUDIT_MONTHS = 12;
 const SOURCES = {
   campaign: 'SELECT * FROM campaigns WHERE id = $1',
   fb_account: 'SELECT id, ad_account_id, name, currency, timezone, token_encrypted, owner_user_id, active FROM fb_accounts WHERE id = $1',
+  fb_pixel: 'SELECT id, pixel_id, name, token_encrypted FROM fb_pixels WHERE id = $1',
   fb_settings: "SELECT value AS api_version FROM settings WHERE key = 'fb_api_version'",
   offer: 'SELECT * FROM offers WHERE id = $1',
   landing: 'SELECT * FROM landings WHERE id = $1',

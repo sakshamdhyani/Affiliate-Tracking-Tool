@@ -8,7 +8,7 @@ const SELECT = `
          c.mapping, c.rotation, c.sticky, c.uniqueness_method, c.uniqueness_hours, c.timezone,
          c.status, c.created_at, c.updated_at, c.owner_user_id,
          c.cost_mode, c.manual_cpc::float AS manual_cpc, c.manual_cpc_currency, c.fb_account_id,
-         (c.capi_pixel_id IS NOT NULL AND c.capi_token_encrypted IS NOT NULL) AS capi_on,
+         (c.fb_pixel_id IS NOT NULL OR (c.capi_pixel_id IS NOT NULL AND c.capi_token_encrypted IS NOT NULL)) AS capi_on,
          (SELECT count(*)::int FROM flows f WHERE f.campaign_id = c.id) AS flow_count
     FROM campaigns c
     JOIN domains d ON d.id = c.domain_id

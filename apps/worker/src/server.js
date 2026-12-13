@@ -74,7 +74,7 @@ const stop = [
   }),
   every(30_000, 'monitors', () => runMonitors({ pool, alert, publish: (m) => bus.publish(m), fetchImpl })),
   every(60_000, 'health', () => runHealthAlerts({ pool, alert, clickQueue, diskPath: cfg.PAGES_DIR })),
-  every(30 * 60_000, 'facebook', () => importAll(pool, { appKey: cfg.APP_KEY, alert })),
+  every(20 * 60_000, 'facebook', () => importAll(pool, { appKey: cfg.APP_KEY, alert })),
   every(10 * 60_000, 'backup', () => backupTick({ pool, cfg, storage, alert })),
 ];
 console.log('[worker] running: postback-out, click writer, maintenance, domain checks, page monitors, alerts, Facebook import, backups');
