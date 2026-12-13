@@ -1226,3 +1226,49 @@ per-account import intervals, importing without a token.
 | T-1407 | A media buyer gets 403 on discover, bulk connect and pixels |
 | T-1408 | Audit log records bulk connect and pixel changes without any token |
 | T-1409 | Migration 0010 up → down → up |
+
+## v1.5 — Keitaro-style panel, part 1: look, dashboard, stats lists (owner's request 2026-12-13)
+
+### Goal
+
+The panel feels like Keitaro, which the owner and his buyers already know: dark theme, icon menu, a dashboard with colored
+numbers and breakdown tables, and list screens that show the numbers next to each campaign, offer, landing and source.
+No new data is stored; this is presentation on top of the reports the tracker already has.
+
+### Scope
+
+**In:**
+1. **Dark theme** for the whole panel, and an **icon menu** with groups (Reports ▸, Settings ▸, Maintenance ▸, Integrations ▸) that open by themselves on the page you are on.
+2. **Dashboard:** date range (Today, Yesterday, Last 7 days, Last 30 days, This month, custom); colored tiles (Clicks, UC, Conv., Cost, Revenue confirmed, Profit/Loss, ROI; a person without the revenue switch gets no money tiles); a chart by hour of day with switchable series; four breakdown tables (Campaign, Landing page, Offer, Source) with a totals row; Recent clicks; the admin Health card stays.
+3. **Stats lists** for Campaigns, Offers, Landing pages and Sources: the existing columns plus Clicks, UC, Conv., CR, Revenue, Cost, Profit/Loss, ROI, CPA, CPL, EPC, CPC (Landing pages also LP clicks and LP CTR); a period dropdown; search; sortable columns; a column picker (kept in the browser); a totals row; paging (50 / 100 / 250); Export to CSV of what is shown. Rows without traffic stay in the list with zeros.
+
+**Not in (later parts):** pop-up edit forms with tabs and the landing-page link snippet, Affiliate Networks, groups, offer countries and redirect types, Trends, per-user theme switch, saving a column layout on the server.
+
+### Technical design
+
+- Dark theme by redefining the colour variables the panel already uses (white and the slate, green, red, amber and blue scales are inverted in `index.css`), so every existing screen becomes dark without being rewritten. Buttons and the menu are restyled directly.
+- All numbers come from `POST /api/reports/query` (group by campaign, offer, landing, source, hour), which already applies a person's scope and hides revenue for people who may not see it. Dashboard: one query for the tiles, one by `hour`, one per breakdown. Lists: one query grouped by the entity for the chosen period, merged with the entity list by ID.
+- The merge, period dates, sorting, derived columns (CPC, LP CTR) and totals are plain functions in `apps/panel/src/lib/stats.js`, unit-tested.
+- Dates are in the reporting time zone (Asia/Kolkata), like the rest of the panel.
+- Money is shown in INR (the tracker's reporting currency).
+
+### Acceptance criteria
+
+- Every screen is readable in the dark theme: no white blocks, no unreadable text, forms and tables included.
+- The dashboard tiles, the hourly chart and each breakdown table add up to the same totals for the same period.
+- A list screen shows an entity with no traffic as zeros, and its totals row equals the report for the period.
+- A media buyer without the revenue switch sees no revenue, profit, ROI, EPC columns or tiles anywhere in the new screens.
+- Sorting, the column picker and the period survive going to another screen and back (period in the address, columns in the browser).
+
+### Test cases
+
+| ID | Case |
+| --- | --- |
+| T-1501 | Period names give the right from/to dates (today, yesterday, last 7, last 30, this month, custom) |
+| T-1502 | Merging an entity list with grouped stats keeps entities with no traffic as zeros and ignores stats of unknown IDs |
+| T-1503 | Derived columns: CPC, LP CTR, CPL, CPA, ROI are right and null when the base is zero |
+| T-1504 | Sorting is numeric for numbers, text-aware for names, stable, and puts missing values last |
+| T-1505 | Totals row equals the sum of the rows, with ratios worked out from the sums |
+| T-1506 | CSV export of the shown rows and columns quotes cells that could run as spreadsheet formulas |
+| T-1507 | Report queries grouped by campaign, offer, landing, source and hour all add up to the ungrouped totals; a buyer without the revenue switch gets no money fields from any of them |
+| T-1508 | The production panel build succeeds |

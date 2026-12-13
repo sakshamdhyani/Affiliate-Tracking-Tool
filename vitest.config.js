@@ -6,7 +6,7 @@ export default defineConfig({
       {
         test: {
           name: 'unit',
-          include: ['packages/*/test/**/*.test.js'],
+          include: ['packages/*/test/**/*.test.js', 'apps/panel/src/**/*.test.js'],
           environment: 'node',
         },
       },

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import StatsTable from '../components/StatsTable.jsx';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api.js';
 import { Button, Card, DataTable, ErrorBox, Field, Notice, PageHeader, inputClass } from '../components/ui.jsx';
@@ -82,7 +83,7 @@ export default function Landings() {
       <ErrorBox error={q.error ?? remove.error} />
       {editing && <LandingForm key={editing === 'new' ? 'new' : editing.id} initial={editing === 'new' ? null : editing} onDone={() => setEditing(null)} />}
       <Notice tone="warn">A landing is used by adding it to a flow of a campaign. Its {'{offer}'} link opens the offer and records the landing click.</Notice>
-      <DataTable columns={columns} rows={q.data?.items} rowKey={(l) => l.id} empty="No landings yet." />
+      <StatsTable name="landings" kind="landing" groupBy="landing_id" columns={columns} rows={q.data?.items} rowKey={(l) => l.id} empty="Nothing here yet." />
     </div>
   );
 }

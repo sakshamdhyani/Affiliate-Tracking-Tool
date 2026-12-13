@@ -25,7 +25,7 @@ export function Field({ label, hint, children }) {
 
 export function Button({ variant = 'primary', className = '', ...props }) {
   const styles = {
-    primary: 'bg-slate-900 text-white hover:bg-slate-700 disabled:bg-slate-400',
+    primary: 'bg-[#4caf50] text-[#fff] hover:bg-[#43a047] disabled:bg-[#2f5a31] disabled:text-[#9bb89c]',
     secondary: 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-100 disabled:text-slate-400',
     danger: 'border border-red-300 bg-white text-red-700 hover:bg-red-50 disabled:text-red-300',
   };

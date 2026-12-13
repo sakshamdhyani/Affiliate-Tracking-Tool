@@ -1,6 +1,6 @@
 # Project status
 
-_Last updated: 2026-12-13 — v1.4 Facebook at scale built (connect many accounts from one token, saved pixels, CPL, 20-minute import); v1.3 campaign archive/clone/delete added (spec gap), first deployment on a DigitalOcean droplet works; earlier: v1.2 daily roll-up built and measured: little gain on generated data, see below; v1.1 partly done (what needs no real traffic); v1.0 not verified against Facebook; full test suite green on the Mac (227 passed, 3 skipped)._
+_Last updated: 2026-12-13 — v1.5 Keitaro-style panel part 1 built (dark theme, icon menu, dashboard, stats lists; not clicked through yet); v1.4 Facebook at scale built (connect many accounts from one token, saved pixels, CPL, 20-minute import); v1.3 campaign archive/clone/delete added (spec gap), first deployment on a DigitalOcean droplet works; earlier: v1.2 daily roll-up built and measured: little gain on generated data, see below; v1.1 partly done (what needs no real traffic); v1.0 not verified against Facebook; full test suite green on the Mac (227 passed, 3 skipped)._
 
 ## Source documents
 
@@ -14,7 +14,17 @@ https://claude.ai/artifact/VrGatXc6tfzCN4j75eWSMc. If they change, update the co
 
 Working rule: **follow the release plan exactly, one release at a time. Do not add features from later releases.**
 
-## Where we are: v1.4 "Facebook at scale" (built; the new Facebook screens not clicked through, no real Facebook account used)
+## Where we are: v1.5 "Keitaro-style panel, part 1" (built; not clicked through in a browser)
+
+Owner's request 2026-12-13: make the panel look and work like Keitaro. Plan: last section of [`release-plan.md`](release-plan.md). `npm test` 259 passed, 3 skipped (T-1501 … T-1506 in `apps/panel/src/lib/stats.test.js`, T-1507 in `tests/api/panelstats.test.js`); panel build passes. No API or database change.
+
+- **Look:** dark theme (colour variables in `index.css`), green primary buttons, icon sidebar with groups (Reports, Settings, Maintenance, Integrations).
+- **Dashboard:** period dropdown, 7 coloured tiles, by-hour chart with switchable lines, breakdown tables (campaign, landing page, offer, source) with totals, recent clicks, Health card kept.
+- **Stats lists** for Campaigns, Offers, Landing pages, Sources: period, search, sortable columns, column picker (saved in the browser), totals row, paging, CSV export.
+- **Not verified:** nobody looked at the screens in a browser (dark colours on every old screen, the chart, the column picker). Look through every screen once.
+- **Not in (later parts):** pop-up edit forms with tabs, Affiliate Networks, groups, Trends, offer countries and redirect types, a "clicks log" with Keitaro's columns.
+
+## Earlier: v1.4 "Facebook at scale" (built; the new Facebook screens not clicked through, no real Facebook account used)
 
 Owner's request 2026-12-13: Keitaro runs 53 ad accounts for costs and 16 pixels for conversions; entering those one by one was too slow.
 Plan: last section of [`release-plan.md`](release-plan.md). `npm test` 252 passed, 3 skipped (T-1401 … T-1408 in `tests/api/fbscale.test.js`); migration 0010 up → down → up works.

@@ -1,5 +1,44 @@
 @import 'tailwindcss';
 
+/*
+ * Dark theme (release plan v1.5). The panel is written with white and the slate, green, red, amber and
+ * blue scales; inverting those variables turns every screen dark without rewriting it. A -50/-100 shade is
+ * a dark tint, a -700/-800 shade is a light text colour.
+ */
+:root {
+  color-scheme: dark;
+  --color-white: #25262a;
+  --color-slate-50: #1b1c1f;
+  --color-slate-100: #2d2e33;
+  --color-slate-200: #393a40;
+  --color-slate-300: #4b4c54;
+  --color-slate-400: #7b7d87;
+  --color-slate-500: #9b9da8;
+  --color-slate-600: #b6b8c1;
+  --color-slate-700: #d0d2d9;
+  --color-slate-800: #e5e6ea;
+  --color-slate-900: #f3f4f6;
+  --color-green-50: #10281b;
+  --color-green-100: #153a26;
+  --color-green-200: #1f5a38;
+  --color-green-700: #4ade80;
+  --color-green-800: #86efac;
+  --color-red-50: #331616;
+  --color-red-100: #44191a;
+  --color-red-200: #6a2a2b;
+  --color-red-300: #8f3a3c;
+  --color-red-700: #fca5a5;
+  --color-red-800: #fecaca;
+  --color-amber-50: #33270d;
+  --color-amber-100: #45350f;
+  --color-amber-200: #6a5116;
+  --color-amber-700: #fcd34d;
+  --color-amber-800: #fde68a;
+  --color-amber-900: #fef3c7;
+  --color-blue-100: #172b4d;
+  --color-blue-800: #93c5fd;
+}
+
 @layer base {
   body {
     @apply bg-slate-50 text-slate-900 antialiased;

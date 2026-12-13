@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import StatsTable from '../components/StatsTable.jsx';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api.js';
 import { formatTime } from '../format.js';
@@ -332,7 +333,7 @@ export default function Campaigns() {
           onDone={() => setEditing(null)}
         />
       )}
-      <DataTable columns={columns} rows={campaigns.data?.items} rowKey={(c) => c.id} empty="No campaigns yet." />
+      <StatsTable name="campaigns" kind="campaign" groupBy="campaign_id" columns={columns} rows={campaigns.data?.items} rowKey={(c) => c.id} empty="Nothing here yet." />
     </div>
   );
 }

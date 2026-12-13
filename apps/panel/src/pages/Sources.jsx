@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import StatsTable from '../components/StatsTable.jsx';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api.js';
 import { PLACEHOLDER_HELP, STATUSES } from '../fields.js';
@@ -194,7 +195,7 @@ export default function Sources() {
           onDone={() => setEditing(null)}
         />
       )}
-      <DataTable columns={admin ? columns : columns.filter((c) => c.key !== 'actions' && c.key !== 'postback_url')} rows={q.data?.items} rowKey={(s) => s.id} empty="No sources yet." />
+      <StatsTable name="sources" kind="source" groupBy="source_id" columns={(admin ? columns : columns.filter((c) => c.key !== 'actions' && c.key !== 'postback_url'))} rows={q.data?.items} rowKey={(s) => s.id} empty="Nothing here yet." />
     </div>
   );
 }

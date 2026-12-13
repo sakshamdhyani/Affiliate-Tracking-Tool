@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import StatsTable from '../components/StatsTable.jsx';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api.js';
 import { formatTime } from '../format.js';
@@ -204,7 +205,7 @@ export default function Offers() {
       {editing && (
         <OfferForm key={editing === 'new' ? 'new' : editing.id} initial={editing === 'new' ? null : editing} offers={offers.data?.items ?? []} onDone={() => setEditing(null)} />
       )}
-      <DataTable columns={columns} rows={offers.data?.items} rowKey={(o) => o.id} empty="No offers yet. Create one to start." />
+      <StatsTable name="offers" kind="offer" groupBy="offer_id" columns={columns} rows={offers.data?.items} rowKey={(o) => o.id} empty="Nothing here yet." />
     </div>
   );
 }
