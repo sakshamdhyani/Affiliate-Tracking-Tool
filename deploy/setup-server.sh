@@ -12,7 +12,7 @@ set -euo pipefail
 
 : "${TRACK_DOMAIN:?Set TRACK_DOMAIN (e.g. track.example.com)}"
 : "${ADMIN_DOMAIN:?Set ADMIN_DOMAIN (e.g. panel.example.com)}"
-: "${ACME_EMAIL:?Set ACME_EMAIL (Let's Encrypt contact)}"
+: "${ACME_EMAIL:?Set ACME_EMAIL (Let us Encrypt contact email)}"
 : "${REPO_URL:?Set REPO_URL (git clone URL of this repository)}"
 APP_DIR="${APP_DIR:-/opt/tracker}"
 PAGES_DIR="/var/tracker/pages"
