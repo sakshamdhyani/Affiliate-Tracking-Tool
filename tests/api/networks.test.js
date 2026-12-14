@@ -1,7 +1,9 @@
 // Release v1.7 — affiliate networks, offer fields, redirect types, groups (T-1703 … T-1708).
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
-import { createTestEnv, seedCampaign, TRACK_HOST } from './helpers.js';
+import session from 'express-session';
+import { createApiApp } from '../../apps/api/src/app.js';
+import { ADMIN, createTestEnv, seedCampaign, TRACK_HOST } from './helpers.js';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0 Safari/537.36';
 
@@ -44,6 +46,20 @@ describe('v1.7 networks and groups', () => {
     await admin.delete(`/api/networks/${net.id}`).expect(200);
     expect((await admin.get(`/api/offers/${offer.id}`).expect(200)).body.network_id).toBeNull();
     await admin.delete(`/api/networks/${net.id}`).expect(404);
+  });
+
+  it('T-1704: creating, editing and deleting a network is announced to the click servers', async () => {
+    const published = [];
+    const app = createApiApp({
+      pool: env.pool, cfg: env.cfg, store: new session.MemoryStore(), queue: env.queue, kv: env.kv,
+      bus: { publish: (m) => published.push(m) },
+    });
+    const agent = request.agent(app);
+    await agent.post('/api/auth/login').send({ email: ADMIN.email, password: ADMIN.password }).expect(200);
+    const net = (await agent.post('/api/networks').send({ name: 'Net A', offer_parameters: 'sid={subid}' }).expect(201)).body;
+    await agent.put(`/api/networks/${net.id}`).send({ name: 'Net A', offer_parameters: 'clickid={subid}' }).expect(200);
+    await agent.delete(`/api/networks/${net.id}`).expect(200);
+    expect(published.map((m) => m.entity)).toEqual(['network', 'network', 'network']);
   });
 
   it('T-1704: an offer of a network is sent to its URL plus the network parameters, subid filled in', async () => {

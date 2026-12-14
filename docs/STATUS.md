@@ -25,6 +25,8 @@ Owner's request 2026-12-13 (phase D). Plan: last section of [`release-plan.md`](
 - **Looked at in Chrome (2026-12-13):** dashboard, Campaigns/Offers lists, Affiliate networks (empty), Trends (real smoke data), the Offer, Landing and Campaign pop-ups. Found and fixed: Save/Cancel showed on the Flows, Postbacks and Facebook events tabs. Not yet tried: saving from a pop-up, creating a network, setting a group, the redirect types in a browser.
 - **Not verified:** the redirect pages meta/js were tested on the click server but not in a real browser; the network parameters were not tried against a real network.
 - **Not in:** buyers setting groups, routing by an offer's countries, a postback URL per network, saving Trends reports.
+- **Fixed 2026-12-14:** creating, editing or deleting a network was not announced to the click servers, so old offer parameters could be used for up to 5 minutes (test added under T-1704; all 207 API tests pass on the Windows PC).
+- **Noticed in a code read, not fixed:** the Dashboard and Trends charts draw a loss as zero; a list's total row leaves out archived campaigns; Trends ignores a report cut off at 5,000 rows; clicking outside a pop-up discards what was typed.
 
 ## Earlier: v1.6 "Keitaro-style panel, part 2"
 

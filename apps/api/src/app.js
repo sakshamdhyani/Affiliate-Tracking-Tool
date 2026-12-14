@@ -29,7 +29,7 @@ import { conversionTypesRouter } from './routes/conversionTypes.js';
 
 const ENTITIES = {
   campaigns: 'campaign', flows: 'flow', offers: 'offer', landings: 'landing', sources: 'source',
-  domains: 'domain', bots: 'bots', settings: 'settings', portal: 'source',
+  domains: 'domain', bots: 'bots', settings: 'settings', portal: 'source', networks: 'network',
 };
 
 /** After a successful change, tells the click servers (before the answer goes out). */
